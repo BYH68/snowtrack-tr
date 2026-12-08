@@ -37,6 +37,39 @@
     .sos-pulse {
       animation: pulse-ring 2s infinite;
     }
+    .piste-label-icon {
+      background: transparent !important;
+      border: none !important;
+    }
+    .piste-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 7px;
+      border-radius: 9999px;
+      font-family: 'Inter', sans-serif;
+      font-size: 10px;
+      font-weight: 800;
+      line-height: 1.25;
+      white-space: nowrap;
+      color: #ffffff;
+      border: 1.5px solid rgba(255, 255, 255, 0.92);
+      box-shadow: 0 2px 6px rgba(2, 6, 23, 0.55);
+      transform: translate(-50%, -50%);
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    .piste-pill-lift {
+      background: rgba(15, 23, 42, 0.88);
+      color: #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, 0.7);
+      font-size: 9.5px;
+      font-weight: 700;
+    }
+    .map-expanded {
+      height: 74vh !important;
+      min-height: 460px;
+    }
   </style>
 </head>
 <body class="min-h-screen bg-slate-950 text-slate-100 pb-24">
@@ -110,9 +143,10 @@
             <h2 id="resortName" class="text-lg font-bold text-white"></h2>
             <p id="resortCity" class="text-xs text-slate-400"></p>
           </div>
-          <div class="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
-            <button id="layerTopoBtn" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition">Topo</button>
-            <button id="layerSatBtn" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">Uydu</button>
+          <div class="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0">
+            <button id="layerTopoBtn" type="button" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-500 text-slate-950 transition">Topo</button>
+            <button id="layerSatBtn" type="button" class="px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition">Uydu</button>
+            <button id="layerDarkBtn" type="button" class="px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition">Koyu</button>
           </div>
         </div>
 
@@ -135,11 +169,15 @@
       <!-- İnteraktif Leaflet Haritası -->
       <div class="space-y-2">
         <div class="relative rounded-2xl overflow-hidden border border-slate-800 shadow-xl">
-          <div id="map" style="height: 330px; width: 100%; z-index: 1;"></div>
+          <div id="map" style="height: 400px; width: 100%; z-index: 1;" class="transition-all duration-300"></div>
           <div id="osmLoadingPill" class="hidden absolute top-3 left-3 z-[400] bg-slate-950/90 border border-sky-500/40 text-sky-300 text-[11px] font-semibold px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
             <span>OSM pist çizgileri yükleniyor...</span>
           </div>
+          <button id="expandMapBtn" type="button" class="absolute bottom-8 left-3 z-[400] bg-slate-900/95 hover:bg-slate-800 text-slate-200 border border-slate-700 px-2.5 py-2 rounded-xl shadow-lg active:scale-95 transition flex items-center gap-1.5 text-[11px] font-bold" title="Haritayı Büyüt / Küçült">
+            <i data-lucide="maximize-2" class="w-3.5 h-3.5 text-sky-400"></i>
+            <span id="expandMapLabel">Büyüt</span>
+          </button>
           <button id="centerMeBtn" type="button" class="absolute bottom-8 right-3 z-[400] bg-slate-900/95 hover:bg-slate-800 text-sky-400 border border-slate-700 p-2.5 rounded-xl shadow-lg active:scale-95 transition" title="Konumuma Odaklan">
             <i data-lucide="locate-fixed" class="w-5 h-5"></i>
           </button>
@@ -152,7 +190,8 @@
               <i data-lucide="layers" class="w-3.5 h-3.5 text-sky-400 shrink-0"></i>
               <span id="osmStatusText">OpenStreetMap pist çizgileri hazırlanıyor...</span>
             </div>
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button id="toggleLabelsBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition">Etiketler: Açık</button>
               <button id="toggleLiftsBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition">Liftler: Açık</button>
               <button id="reloadOsmBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition">Yenile</button>
               <button id="downloadGeoJsonBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-emerald-300 border border-slate-700 hover:bg-slate-700 transition">GeoJSON</button>
@@ -589,6 +628,8 @@
       pisteSearch: '',
       mapLayer: 'topo',
       showLifts: true,
+      showLabels: true,
+      mapExpanded: false,
       sharingEnabled: true,
       sosActive: false,
       liveSyncActive: false,
@@ -614,6 +655,8 @@
     let map = null;
     let topoTileLayer = null;
     let satTileLayer = null;
+    let darkTileLayer = null;
+    let osmLabelLayerGroup = null;
     let resortMarker = null;
     let userMarker = null;
     let trackPolyline = null;
@@ -719,8 +762,21 @@
         attribution: 'Esri World Imagery'
       });
 
+      darkTileLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 16,
+        attribution: 'Esri Dark Canvas'
+      });
+
       osmPisteLayerGroup = L.layerGroup().addTo(map);
       osmLiftLayerGroup = L.layerGroup().addTo(map);
+      osmLabelLayerGroup = L.layerGroup().addTo(map);
+
+      map.on('zoomend', () => {
+        const resort = getSelectedResort();
+        if (osmGeoJsonCache[resort.id]) {
+          renderOsmLabelsOnly(osmGeoJsonCache[resort.id]);
+        }
+      });
       groupMarkersLayer = L.layerGroup().addTo(map);
       trackPolyline = L.polyline([], { color: '#38bdf8', weight: 4, opacity: 0.9 }).addTo(map);
       updateMapResort(resort);
@@ -750,13 +806,118 @@
     // ===================== OPENSTREETMAP OVERPASS -> GEOJSON =====================
     function getPisteStyle(difficulty) {
       switch (difficulty) {
-        case 'novice': return { color: '#22c55e', label: 'Başlangıç (Yeşil)', weight: 3.5 };
-        case 'easy': return { color: '#38bdf8', label: 'Kolay (Mavi)', weight: 3.5 };
-        case 'intermediate': return { color: '#ef4444', label: 'Orta (Kırmızı)', weight: 4 };
+        case 'novice': return { color: '#22c55e', pillBg: '#16a34a', trGroup: 'Kolay', label: 'Başlangıç (Yeşil)', weight: 3.5 };
+        case 'easy': return { color: '#38bdf8', pillBg: '#0284c7', trGroup: 'Kolay', label: 'Kolay (Mavi)', weight: 4 };
+        case 'intermediate': return { color: '#ef4444', pillBg: '#dc2626', trGroup: 'Orta', label: 'Orta (Kırmızı)', weight: 4.2 };
         case 'advanced':
-        case 'expert': return { color: '#0f172a', outline: '#f8fafc', label: 'Zor (Siyah)', weight: 4 };
-        case 'freeride': return { color: '#f59e0b', label: 'Freeride (Sarı)', weight: 3.5 };
-        default: return { color: '#a855f7', label: 'Pist', weight: 3 };
+        case 'expert': return { color: '#0f172a', pillBg: '#0f172a', outline: '#f8fafc', trGroup: 'Zor', label: 'Zor (Siyah)', weight: 4.2 };
+        case 'freeride': return { color: '#f59e0b', pillBg: '#d97706', trGroup: 'Zor', label: 'Freeride (Sarı)', weight: 3.8 };
+        default: return { color: '#a855f7', pillBg: '#7e22ce', trGroup: 'all', label: 'Pist', weight: 3.2 };
+      }
+    }
+
+    function pisteMatchesFilter(difficulty) {
+      if (state.difficultyFilter === 'all') return true;
+      return getPisteStyle(difficulty).trGroup === state.difficultyFilter;
+    }
+
+    function getMidpointLatLng(coords) {
+      if (!coords || !coords.length) return null;
+      const mid = coords[Math.floor(coords.length / 2)];
+      return [mid[1], mid[0]];
+    }
+
+    function buildPisteBadgeText(p, zoom) {
+      const ref = (p.ref || '').trim();
+      const rawName = (p.name || '').trim();
+      const isGeneric = !rawName || rawName === 'İsimsiz Pist' || rawName === `Pist ${ref}`;
+      if (zoom < 14) {
+        if (ref) return ref;
+        if (!isGeneric) return rawName.length > 12 ? rawName.slice(0, 11) + '…' : rawName;
+        return '';
+      }
+      if (ref && !isGeneric && !rawName.toLowerCase().includes(ref.toLowerCase())) {
+        const clean = rawName.length > 16 ? rawName.slice(0, 15) + '…' : rawName;
+        return `${ref} · ${clean}`;
+      }
+      if (!isGeneric) return rawName.length > 18 ? rawName.slice(0, 17) + '…' : rawName;
+      if (ref) return `Pist ${ref}`;
+      return '';
+    }
+
+    function renderOsmLabelsOnly(geojson) {
+      if (!osmLabelLayerGroup || !map) return;
+      osmLabelLayerGroup.clearLayers();
+      if (!state.showLabels || !geojson || !Array.isArray(geojson.features)) return;
+
+      const zoom = map.getZoom();
+      const placedCells = new Set();
+      const cellScale = zoom >= 15 ? 450 : (zoom >= 14 ? 260 : 140);
+
+      // Önce pist etiketleri (en uzun ve isimli pistler öncelikli)
+      const pistes = geojson.features
+        .filter(f => f.properties.kind === 'piste' && pisteMatchesFilter(f.properties.difficulty))
+        .sort((a, b) => (b.properties.length_m || 0) - (a.properties.length_m || 0));
+
+      pistes.forEach(f => {
+        const p = f.properties;
+        const text = buildPisteBadgeText(p, zoom);
+        if (!text) return;
+        const mid = getMidpointLatLng(f.geometry.coordinates);
+        if (!mid) return;
+
+        // Yakın çakışan etiketleri sadeleştir (temiz harita görünümü)
+        const cellKey = `${Math.round(mid[0] * cellScale)}_${Math.round(mid[1] * cellScale)}`;
+        if (placedCells.has(cellKey)) return;
+        placedCells.add(cellKey);
+
+        const st = getPisteStyle(p.difficulty);
+        const distText = p.length_m >= 1000 ? `${(p.length_m / 1000).toFixed(2)} km` : `${p.length_m} m`;
+        const icon = L.divIcon({
+          className: 'piste-label-icon',
+          html: `<div class="piste-pill" style="background:${st.pillBg};">${text}</div>`,
+          iconSize: [0, 0]
+        });
+
+        L.marker(mid, { icon })
+          .bindPopup(
+            `<div style="font-family:Inter,sans-serif;min-width:150px;">
+              <div style="font-weight:800;font-size:13px;color:#0f172a;">${p.name}</div>
+              <div style="font-size:11px;color:#475569;margin-top:2px;">Zorluk: <b>${st.label}</b></div>
+              <div style="font-size:11px;color:#0284c7;margin-top:2px;">Uzunluk: <b>${distText}</b></div>
+            </div>`
+          )
+          .addTo(osmLabelLayerGroup);
+      });
+
+      // Yakınlaştırıldığında (zoom >= 14) lift isimlerini de zarif koyu rozetle göster
+      if (state.showLifts && zoom >= 14) {
+        const lifts = geojson.features.filter(f => f.properties.kind === 'lift');
+        lifts.forEach(f => {
+          const p = f.properties;
+          if (!p.name || p.name === 'Mekanik Tesis / Lift') return;
+          const mid = getMidpointLatLng(f.geometry.coordinates);
+          if (!mid) return;
+          const cellKey = `lift_${Math.round(mid[0] * 220)}_${Math.round(mid[1] * 220)}`;
+          if (placedCells.has(cellKey)) return;
+          placedCells.add(cellKey);
+
+          const shortLift = p.name.length > 18 ? p.name.slice(0, 17) + '…' : p.name;
+          const distText = p.length_m >= 1000 ? `${(p.length_m / 1000).toFixed(2)} km` : `${p.length_m} m`;
+          const icon = L.divIcon({
+            className: 'piste-label-icon',
+            html: `<div class="piste-pill piste-pill-lift">🚡 ${shortLift}</div>`,
+            iconSize: [0, 0]
+          });
+          L.marker(mid, { icon })
+            .bindPopup(
+              `<div style="font-family:Inter,sans-serif;min-width:140px;">
+                <div style="font-weight:700;font-size:13px;color:#0f172a;">🚡 ${p.name}</div>
+                <div style="font-size:11px;color:#475569;margin-top:2px;">Hat Uzunluğu: <b>${distText}</b></div>
+              </div>`
+            )
+            .addTo(osmLabelLayerGroup);
+        });
       }
     }
 
@@ -804,7 +965,8 @@
       let pisteCount = 0;
       let liftCount = 0;
 
-      const pisteFeatures = geojson.features.filter(f => f.properties.kind === 'piste');
+      const allPisteFeatures = geojson.features.filter(f => f.properties.kind === 'piste');
+      const pisteFeatures = allPisteFeatures.filter(f => pisteMatchesFilter(f.properties.difficulty));
       const liftFeatures = geojson.features.filter(f => f.properties.kind === 'lift');
       pisteCount = pisteFeatures.length;
       liftCount = liftFeatures.length;
@@ -872,8 +1034,9 @@
         if (map.hasLayer(osmLiftLayerGroup)) map.removeLayer(osmLiftLayerGroup);
       }
 
+      renderOsmLabelsOnly(geojson);
       document.getElementById('osmStatusText').textContent =
-        `OSM Canlı GeoJSON (${resortName.replace(' Kayak Merkezi', '')}): ${pisteCount} pist çizgisi · ${liftCount} lift`;
+        `OSM Canlı Harita (${resortName.replace(' Kayak Merkezi', '')}): ${pisteCount} pist · ${liftCount} lift`;
     }
 
     function loadCachedOsmFromStorage(resortId) {
@@ -908,10 +1071,24 @@
 
     let osmRequestToken = 0;
 
+    async function tryFetchStaticResortGeoJson(resortId) {
+      if (window.location.protocol !== 'https:' && window.location.protocol !== 'http:') return null;
+      try {
+        const resp = await fetchWithTimeout(`./data/${resortId}.geojson`, 4000);
+        if (!resp.ok) return null;
+        const data = await resp.json();
+        if (data && data.type === 'FeatureCollection' && Array.isArray(data.features) && data.features.length) {
+          return data;
+        }
+      } catch (e) {}
+      return null;
+    }
+
     async function loadOsmPistesForResort(resort, forceRefresh) {
       const loadingPill = document.getElementById('osmLoadingPill');
       const statusText = document.getElementById('osmStatusText');
       const myToken = ++osmRequestToken;
+      const shortName = resort.name.replace(' Kayak Merkezi', '');
 
       if (!forceRefresh) {
         if (!osmGeoJsonCache[resort.id]) {
@@ -926,47 +1103,58 @@
       }
 
       loadingPill.classList.remove('hidden');
-      const shortName = resort.name.replace(' Kayak Merkezi', '');
-      statusText.textContent = `${shortName} OSM pist çizgileri çekiliyor...`;
 
+      // 1) Önce kendi GitHub depondaki statik GeoJSON dosyasını dene (0.1 sn, sıfır yoğunluk!)
+      statusText.textContent = `${shortName} yerel pist haritası kontrol ediliyor...`;
+      const staticGeo = await tryFetchStaticResortGeoJson(resort.id);
+      if (myToken !== osmRequestToken) return;
+      if (staticGeo) {
+        osmGeoJsonCache[resort.id] = staticGeo;
+        saveOsmToStorage(resort.id, staticGeo);
+        loadingPill.classList.add('hidden');
+        renderOsmGeoJson(staticGeo, resort.name);
+        return;
+      }
+
+      // 2) Statik dosya yoksa 3 Overpass sunucusuna paralel yarış (en hızlı yanıt veren kazanır)
+      statusText.textContent = `${shortName} pist çizgileri OSM sunucularından çekiliyor...`;
       const [sLat, wLng, nLat, eLng] = resort.bbox;
-      const query = `[out:json][timeout:12];(way["piste:type"="downhill"](${sLat},${wLng},${nLat},${eLng});way["aerialway"~"gondola|chair_lift|drag_lift|t-bar|platter|magic_carpet"](${sLat},${wLng},${nLat},${eLng}););out body geom;`;
+      const query = `[out:json][timeout:14];(way["piste:type"="downhill"](${sLat},${wLng},${nLat},${eLng});way["aerialway"~"gondola|chair_lift|drag_lift|t-bar|platter|magic_carpet"](${sLat},${wLng},${nLat},${eLng}););out body geom;`;
       const encoded = encodeURIComponent(query);
 
       const endpoints = [
-        { name: 'Private.coffee', url: `https://overpass.private.coffee/api/interpreter?data=${encoded}` },
-        { name: 'VK Maps', url: `https://maps.mail.ru/osm/tools/overpass/api/interpreter?data=${encoded}` },
-        { name: 'Overpass.de', url: `https://overpass-api.de/api/interpreter?data=${encoded}` }
+        `https://overpass.private.coffee/api/interpreter?data=${encoded}`,
+        `https://maps.mail.ru/osm/tools/overpass/api/interpreter?data=${encoded}`,
+        `https://overpass-api.de/api/interpreter?data=${encoded}`
       ];
 
-      let loaded = false;
-      for (const ep of endpoints) {
-        if (myToken !== osmRequestToken) return;
-        statusText.textContent = `${shortName} pist çizgileri (${ep.name}) deneniyor...`;
-        try {
-          const resp = await fetchWithTimeout(ep.url, 9000);
-          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-          const data = await resp.json();
-          const geojson = overpassToGeoJson(data.elements);
-          if (!geojson.features.length) throw new Error('Boş sonuç');
-          osmGeoJsonCache[resort.id] = geojson;
-          saveOsmToStorage(resort.id, geojson);
-          if (myToken === osmRequestToken && state.selectedResortId === resort.id) {
-            renderOsmGeoJson(geojson, resort.name);
-          }
-          loaded = true;
-          break;
-        } catch (err) {
-          // Sonraki hızlı sunucuyu dene
-        }
-      }
+      const racePromises = endpoints.map(async (url) => {
+        const resp = await fetchWithTimeout(url, 12000);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        const geojson = overpassToGeoJson(data.elements);
+        if (!geojson.features.length) throw new Error('Boş sonuç');
+        return geojson;
+      });
 
-      if (myToken !== osmRequestToken) return;
-      loadingPill.classList.add('hidden');
-      if (!loaded && state.selectedResortId === resort.id) {
-        if (osmPisteLayerGroup) osmPisteLayerGroup.clearLayers();
-        if (osmLiftLayerGroup) osmLiftLayerGroup.clearLayers();
-        statusText.textContent = 'OSM sunucularına ulaşılamadı (yoğunluk/ağ kısıtı). Yenile ile tekrar deneyebilirsin.';
+      try {
+        const geojson = await Promise.any(racePromises);
+        if (myToken !== osmRequestToken) return;
+        osmGeoJsonCache[resort.id] = geojson;
+        saveOsmToStorage(resort.id, geojson);
+        loadingPill.classList.add('hidden');
+        if (state.selectedResortId === resort.id) {
+          renderOsmGeoJson(geojson, resort.name);
+        }
+      } catch (err) {
+        if (myToken !== osmRequestToken) return;
+        loadingPill.classList.add('hidden');
+        if (state.selectedResortId === resort.id) {
+          if (osmPisteLayerGroup) osmPisteLayerGroup.clearLayers();
+          if (osmLiftLayerGroup) osmLiftLayerGroup.clearLayers();
+          if (osmLabelLayerGroup) osmLabelLayerGroup.clearLayers();
+          statusText.textContent = 'OSM sunucuları şu an yoğun. Yenile ile dene veya GeoJSON indirip GitHub data/ klasörüne yükle.';
+        }
       }
     }
 
@@ -1706,6 +1894,10 @@
           state.difficultyFilter = btn.dataset.diff;
           renderDifficultyFilters();
           renderPistes();
+          const resort = getSelectedResort();
+          if (osmGeoJsonCache[resort.id]) {
+            renderOsmGeoJson(osmGeoJsonCache[resort.id], resort.name);
+          }
         });
       });
 
@@ -1714,22 +1906,46 @@
         renderPistes();
       });
 
-      document.getElementById('layerTopoBtn').addEventListener('click', () => {
-        if (state.mapLayer === 'topo') return;
-        state.mapLayer = 'topo';
-        map.removeLayer(satTileLayer);
-        topoTileLayer.addTo(map);
-        document.getElementById('layerTopoBtn').className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition';
-        document.getElementById('layerSatBtn').className = 'px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
+      function setBasemap(layerName) {
+        if (state.mapLayer === layerName) return;
+        state.mapLayer = layerName;
+        if (map.hasLayer(topoTileLayer)) map.removeLayer(topoTileLayer);
+        if (map.hasLayer(satTileLayer)) map.removeLayer(satTileLayer);
+        if (map.hasLayer(darkTileLayer)) map.removeLayer(darkTileLayer);
+
+        if (layerName === 'topo') topoTileLayer.addTo(map);
+        if (layerName === 'satellite') satTileLayer.addTo(map);
+        if (layerName === 'dark') darkTileLayer.addTo(map);
+
+        const activeCls = 'px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-500 text-slate-950 transition';
+        const idleCls = 'px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition';
+        document.getElementById('layerTopoBtn').className = layerName === 'topo' ? activeCls : idleCls;
+        document.getElementById('layerSatBtn').className = layerName === 'satellite' ? activeCls : idleCls;
+        document.getElementById('layerDarkBtn').className = layerName === 'dark' ? activeCls : idleCls;
+      }
+
+      document.getElementById('layerTopoBtn').addEventListener('click', () => setBasemap('topo'));
+      document.getElementById('layerSatBtn').addEventListener('click', () => setBasemap('satellite'));
+      document.getElementById('layerDarkBtn').addEventListener('click', () => setBasemap('dark'));
+
+      document.getElementById('expandMapBtn').addEventListener('click', () => {
+        state.mapExpanded = !state.mapExpanded;
+        const mapEl = document.getElementById('map');
+        const lbl = document.getElementById('expandMapLabel');
+        mapEl.classList.toggle('map-expanded', state.mapExpanded);
+        lbl.textContent = state.mapExpanded ? 'Küçült' : 'Büyüt';
+        setTimeout(() => { if (map) map.invalidateSize(); }, 320);
       });
 
-      document.getElementById('layerSatBtn').addEventListener('click', () => {
-        if (state.mapLayer === 'satellite') return;
-        state.mapLayer = 'satellite';
-        map.removeLayer(topoTileLayer);
-        satTileLayer.addTo(map);
-        document.getElementById('layerSatBtn').className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition';
-        document.getElementById('layerTopoBtn').className = 'px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
+      document.getElementById('toggleLabelsBtn').addEventListener('click', () => {
+        state.showLabels = !state.showLabels;
+        const btn = document.getElementById('toggleLabelsBtn');
+        btn.textContent = state.showLabels ? 'Etiketler: Açık' : 'Etiketler: Gizli';
+        btn.className = state.showLabels
+          ? 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition'
+          : 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-700 transition';
+        const resort = getSelectedResort();
+        if (osmGeoJsonCache[resort.id]) renderOsmLabelsOnly(osmGeoJsonCache[resort.id]);
       });
 
       document.getElementById('centerMeBtn').addEventListener('click', () => {
@@ -1763,6 +1979,8 @@
           if (state.showLifts) map.addLayer(osmLiftLayerGroup);
           else map.removeLayer(osmLiftLayerGroup);
         }
+        const resort = getSelectedResort();
+        if (osmGeoJsonCache[resort.id]) renderOsmLabelsOnly(osmGeoJsonCache[resort.id]);
       });
 
       document.getElementById('reloadOsmBtn').addEventListener('click', () => {
@@ -1781,12 +1999,12 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `${resort.id}_osm_pistler.geojson`;
+        a.download = `${resort.id}.geojson`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        showToast(`${resort.id}_osm_pistler.geojson indirildi!`);
+        showToast(`${resort.id}.geojson indirildi! GitHub data/ klasörüne yükleyebilirsin.`);
       });
 
       document.getElementById('modeGpsBtn').addEventListener('click', () => setTrackingMode('gps'));
