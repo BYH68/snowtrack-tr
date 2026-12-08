@@ -719,6 +719,81 @@
     let groupMarkersLayer = null;
     let liveSyncInterval = null;
     let liveGeoWatchId = null;
+    let nativeBgWatcherId = null;
+    let lastBgPushMs = 0;
+
+    function getNativeBgGeo() {
+      try {
+        if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+          if (window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundGeolocation) {
+            return window.Capacitor.Plugins.BackgroundGeolocation;
+          }
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    async function ensureNativeBgWatcher() {
+      const bg = getNativeBgGeo();
+      if (!bg) return false;
+      if (nativeBgWatcherId !== null) return true;
+      try {
+        nativeBgWatcherId = await bg.addWatcher(
+          {
+            backgroundTitle: 'SnowTrack TR Aktif',
+            backgroundMessage: 'Hız, mesafe ve canlı konum arka planda kaydediliyor.',
+            requestPermissions: true,
+            stale: false,
+            distanceFilter: 4
+          },
+          (location, error) => {
+            if (error) {
+              if (error.code === 'NOT_AUTHORIZED') {
+                showToast('Arka plan konum izni gerekli: Uygulama ayarlarından "Her zaman izin ver" seçin.');
+              }
+              return;
+            }
+            if (!location) return;
+            const lat = location.latitude;
+            const lng = location.longitude;
+            const speedMs = (typeof location.speed === 'number' && location.speed >= 0) ? location.speed : 0;
+
+            state.tracking.lastCoord = [lat, lng];
+            if (state.tracking.active && !state.tracking.paused && state.tracking.mode === 'gps') {
+              recordPoint(lat, lng, speedMs);
+            } else {
+              state.tracking.currentSpeedKmh = speedMs * 3.6;
+              updateUserPin();
+              updateSafetyCoordsUI();
+            }
+
+            // Ekran kapalıyken de konum geldikçe en fazla 5 saniyede bir Supabase'e yaz
+            if (state.liveSyncActive && state.sharingEnabled) {
+              const now = Date.now();
+              if (now - lastBgPushMs >= 5000) {
+                lastBgPushMs = now;
+                pushMyLocationToSupabase().catch(() => {});
+              }
+            }
+          }
+        );
+        return true;
+      } catch (e) {
+        nativeBgWatcherId = null;
+        return false;
+      }
+    }
+
+    async function releaseNativeBgWatcherIfUnused() {
+      const bg = getNativeBgGeo();
+      if (!bg || nativeBgWatcherId === null) return;
+      const stillNeeded = state.liveSyncActive || (state.tracking.active && state.tracking.mode === 'gps');
+      if (!stillNeeded) {
+        const id = nativeBgWatcherId;
+        nativeBgWatcherId = null;
+        try { await bg.removeWatcher({ id }); } catch (e) {}
+      }
+    }
     let speedChart = null;
     let timerInterval = null;
     let simInterval = null;
@@ -1570,6 +1645,12 @@
     }
 
     function startRealGpsWatch() {
+      if (getNativeBgGeo()) {
+        ensureNativeBgWatcher().then(ok => {
+          if (ok) showToast('Arka plan GPS aktif — ekranı kapatıp cebine koyabilirsin.');
+        });
+        return;
+      }
       if (!navigator.geolocation) {
         showToast('Tarayıcı GPS desteklemiyor; Simülasyon moduna geçiliyor.');
         setTrackingMode('sim');
@@ -1649,6 +1730,7 @@
       t.paused = false;
       t.currentSpeedKmh = 0;
       updateTrackingUI();
+      releaseNativeBgWatcherIfUnused();
     }
 
     function renderRunHistory() {
@@ -1972,7 +2054,9 @@
       btn.className = 'w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-rose-900/30 transition';
       label.textContent = 'Canlı Paylaşımı Durdur';
 
-      if (navigator.geolocation) {
+      if (getNativeBgGeo()) {
+        ensureNativeBgWatcher();
+      } else if (navigator.geolocation) {
         if (liveGeoWatchId !== null) navigator.geolocation.clearWatch(liveGeoWatchId);
         liveGeoWatchId = navigator.geolocation.watchPosition(
           pos => {
@@ -2006,6 +2090,7 @@
         navigator.geolocation.clearWatch(liveGeoWatchId);
         liveGeoWatchId = null;
       }
+      releaseNativeBgWatcherIfUnused();
       const btn = document.getElementById('toggleLiveSyncBtn');
       const label = document.getElementById('liveSyncBtnLabel');
       const badge = document.getElementById('liveRoomBadge');
