@@ -169,7 +169,7 @@
       <!-- İnteraktif Leaflet Haritası -->
       <div class="space-y-2">
         <div class="relative rounded-2xl overflow-hidden border border-slate-800 shadow-xl">
-          <div id="map" style="height: 400px; width: 100%; z-index: 1;" class="transition-all duration-300"></div>
+          <div id="map" style="height: 400px; width: 100%; z-index: 1;"></div>
           <div id="osmLoadingPill" class="hidden absolute top-3 left-3 z-[400] bg-slate-950/90 border border-sky-500/40 text-sky-300 text-[11px] font-semibold px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
             <span>OSM pist çizgileri yükleniyor...</span>
@@ -771,7 +771,11 @@
       osmLiftLayerGroup = L.layerGroup().addTo(map);
       osmLabelLayerGroup = L.layerGroup().addTo(map);
 
+      let lastRenderedZoom = 13;
       map.on('zoomend', () => {
+        const z = map.getZoom();
+        if (z === lastRenderedZoom) return;
+        lastRenderedZoom = z;
         const resort = getSelectedResort();
         if (osmGeoJsonCache[resort.id]) {
           renderOsmLabelsOnly(osmGeoJsonCache[resort.id]);
@@ -779,12 +783,16 @@
       });
       groupMarkersLayer = L.layerGroup().addTo(map);
       trackPolyline = L.polyline([], { color: '#38bdf8', weight: 4, opacity: 0.9 }).addTo(map);
-      updateMapResort(resort);
+      updateMapResort(resort, false);
     }
 
-    function updateMapResort(resort) {
+    function updateMapResort(resort, shouldFly = true) {
       if (!map) return;
-      map.flyTo(resort.coords, 13, { duration: 0.8 });
+      if (shouldFly) {
+        map.flyTo(resort.coords, 13, { duration: 0.7 });
+      } else {
+        map.setView(resort.coords, 13, { animate: false });
+      }
 
       if (resortMarker) map.removeLayer(resortMarker);
       resortMarker = L.circleMarker(resort.coords, {
