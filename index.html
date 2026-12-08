@@ -1,0 +1,1794 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SnowTrack TR — Snowboard Harita, GPS & SOS Prototipi</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #020617;
+      color: #f8fafc;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .leaflet-container {
+      background: #0f172a;
+      font-family: 'Inter', sans-serif;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 14px rgba(225, 29, 72, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(225, 29, 72, 0); }
+    }
+    .sos-pulse {
+      animation: pulse-ring 2s infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 pb-24">
+
+  <!-- Üst Bilgi Çubuğu -->
+  <header class="sticky top-0 z-30 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80">
+    <div class="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow-lg shadow-sky-500/20 shrink-0">
+          <i data-lucide="mountain-snow" class="w-5 h-5 text-white"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base font-bold tracking-tight text-white leading-tight truncate">SnowTrack TR</h1>
+          <p id="headerStatus" class="text-[11px] text-sky-400 font-medium truncate">Prototip v1 · Hazır</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="gpsStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+          <span id="gpsDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span id="gpsBadgeText">Beklemede</span>
+        </span>
+        <button id="quickSosBtn" type="button" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-95 text-white text-xs font-bold tracking-wide transition shadow-md shadow-rose-900/40">
+          SOS
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- SOS Aktif Uyarı Bandı -->
+  <div id="sosActiveBanner" class="hidden bg-rose-600 text-white">
+    <div class="max-w-2xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2 text-xs sm:text-sm font-semibold">
+        <i data-lucide="siren" class="w-4 h-4 shrink-0"></i>
+        <span>ACİL DURUM MODU AKTİF — Koordinatınız paylaşıma hazır</span>
+      </div>
+      <button id="cancelSosBannerBtn" type="button" class="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-bold shrink-0">
+        Kapat
+      </button>
+    </div>
+  </div>
+
+  <!-- Ana İçerik Alanı -->
+  <main class="max-w-2xl mx-auto px-4 pt-4 space-y-4">
+
+    <!-- ===================== SEKME 1: HARİTA & PİSTLER ===================== -->
+    <section id="tab-map" class="space-y-4">
+      <!-- Kayak Merkezi Seçici -->
+      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1" id="resortSelector"></div>
+
+      <!-- Merkez Özet Kartı -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4">
+        <div class="flex items-start justify-between gap-3 mb-3">
+          <div>
+            <h2 id="resortName" class="text-lg font-bold text-white"></h2>
+            <p id="resortCity" class="text-xs text-slate-400"></p>
+          </div>
+          <div class="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <button id="layerTopoBtn" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition">Topo</button>
+            <button id="layerSatBtn" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">Uydu</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800/80">
+            <div class="text-[11px] text-slate-400">Rakım</div>
+            <div id="resortAltitude" class="text-xs sm:text-sm font-bold text-sky-300 mt-0.5"></div>
+          </div>
+          <div class="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800/80">
+            <div class="text-[11px] text-slate-400">Toplam Pist</div>
+            <div id="resortTotalLength" class="text-xs sm:text-sm font-bold text-emerald-300 mt-0.5"></div>
+          </div>
+          <div class="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800/80">
+            <div class="text-[11px] text-slate-400">Pist / Tesis</div>
+            <div id="resortCounts" class="text-xs sm:text-sm font-bold text-amber-300 mt-0.5"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- İnteraktif Leaflet Haritası -->
+      <div class="space-y-2">
+        <div class="relative rounded-2xl overflow-hidden border border-slate-800 shadow-xl">
+          <div id="map" style="height: 330px; width: 100%; z-index: 1;"></div>
+          <div id="osmLoadingPill" class="hidden absolute top-3 left-3 z-[400] bg-slate-950/90 border border-sky-500/40 text-sky-300 text-[11px] font-semibold px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
+            <span>OSM pist çizgileri yükleniyor...</span>
+          </div>
+          <button id="centerMeBtn" type="button" class="absolute bottom-8 right-3 z-[400] bg-slate-900/95 hover:bg-slate-800 text-sky-400 border border-slate-700 p-2.5 rounded-xl shadow-lg active:scale-95 transition" title="Konumuma Odaklan">
+            <i data-lucide="locate-fixed" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <!-- OSM GeoJSON Katman Kontrol & Renk Lejantı -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 text-[11px] text-slate-300 font-medium">
+              <i data-lucide="layers" class="w-3.5 h-3.5 text-sky-400 shrink-0"></i>
+              <span id="osmStatusText">OpenStreetMap pist çizgileri hazırlanıyor...</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="toggleLiftsBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition">Liftler: Açık</button>
+              <button id="reloadOsmBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition">Yenile</button>
+              <button id="downloadGeoJsonBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-emerald-300 border border-slate-700 hover:bg-slate-700 transition">GeoJSON</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-3 flex-wrap text-[11px] text-slate-400 pt-0.5 border-t border-slate-800/80">
+            <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-1 rounded-full bg-sky-400 inline-block"></span>Kolay (Mavi)</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-1 rounded-full bg-red-500 inline-block"></span>Orta (Kırmızı)</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-1 rounded-full bg-slate-950 border border-slate-300 inline-block"></span>Zor (Siyah)</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-1 rounded-full bg-amber-400 inline-block"></span>Freeride</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-0.5 border-t-2 border-dashed border-slate-300 inline-block"></span>Lift</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pist Filtreleri ve Listesi -->
+      <div class="space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h3 class="text-sm font-bold text-slate-200">Pistler <span id="pisteCountBadge" class="text-xs font-semibold text-sky-400 ml-1"></span></h3>
+          <div class="flex items-center gap-1.5" id="difficultyFilters">
+            <button data-diff="all" type="button" class="diff-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950">Tümü</button>
+            <button data-diff="Kolay" type="button" class="diff-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-sky-300 border border-slate-700">Kolay</button>
+            <button data-diff="Orta" type="button" class="diff-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-rose-300 border border-slate-700">Orta</button>
+            <button data-diff="Zor" type="button" class="diff-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700">Zor</button>
+          </div>
+        </div>
+
+        <div class="relative">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="pisteSearchInput" type="text" placeholder="Pist veya bölge ara (örn: 14, Eğerli, Hisarcık, gece)..." class="w-full bg-slate-900 border border-slate-800 focus:border-sky-500 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none transition" />
+        </div>
+        <div id="pisteList" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- ===================== SEKME 2: KAYIŞ (GPS) ===================== -->
+    <section id="tab-ride" class="hidden space-y-4">
+      <!-- Mod Seçici: Gerçek GPS / Evden Simülasyon -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between gap-2">
+        <div class="text-xs text-slate-300 font-medium">Veri Kaynağı:</div>
+        <div class="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+          <button id="modeGpsBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition">Gerçek GPS</button>
+          <button id="modeSimBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">Simülasyon (Evden Test)</button>
+        </div>
+      </div>
+
+      <!-- Büyük Hız Göstergesi & Metrikler -->
+      <div class="bg-gradient-to-b from-slate-900 to-slate-900/70 border border-slate-800 rounded-3xl p-5 text-center space-y-5">
+        <div>
+          <div class="text-xs uppercase tracking-widest text-slate-400 font-semibold">Anlık Hız</div>
+          <div class="flex items-baseline justify-center gap-1.5 mt-1">
+            <span id="metricSpeed" class="text-6xl font-extrabold tracking-tight text-white tabular-nums">0.0</span>
+            <span class="text-base font-semibold text-sky-400">km/s</span>
+          </div>
+          <p id="rideSourceHint" class="text-[11px] text-slate-400 mt-1">Gerçek GPS modu: Başlat'a dokununca konum izni istenir.</p>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3">
+            <div class="text-[11px] text-slate-400">Maks. Hız</div>
+            <div class="text-lg font-bold text-amber-400 tabular-nums mt-0.5"><span id="metricMaxSpeed">0.0</span> <span class="text-[11px] font-normal text-slate-400">km/s</span></div>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3">
+            <div class="text-[11px] text-slate-400">Mesafe</div>
+            <div class="text-lg font-bold text-emerald-400 tabular-nums mt-0.5"><span id="metricDistance">0.00</span> <span class="text-[11px] font-normal text-slate-400">km</span></div>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3">
+            <div class="text-[11px] text-slate-400">Süre</div>
+            <div id="metricDuration" class="text-lg font-bold text-sky-300 tabular-nums mt-0.5">00:00</div>
+          </div>
+        </div>
+
+        <!-- Eldiven Dostu Büyük Kontrol Butonları -->
+        <div class="flex items-center justify-center gap-3 pt-1">
+          <button id="startRideBtn" type="button" class="flex-1 py-3.5 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/30 transition">
+            <i data-lucide="play" class="w-5 h-5 fill-current"></i>
+            <span id="startRideLabel">Kayışı Başlat</span>
+          </button>
+          <button id="pauseRideBtn" type="button" class="hidden flex-1 py-3.5 px-4 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 transition">
+            <i data-lucide="pause" class="w-5 h-5 fill-current"></i>
+            <span>Duraklat</span>
+          </button>
+          <button id="stopRideBtn" type="button" class="hidden py-3.5 px-5 rounded-2xl bg-slate-800 hover:bg-rose-600 text-white border border-slate-700 font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition">
+            <i data-lucide="square" class="w-4 h-4 fill-current"></i>
+            <span>Bitir</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Canlı Hız Grafiği -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Hız Profili (km/s)</h3>
+          <span id="avgSpeedBadge" class="text-xs text-sky-400 font-semibold">Ort: 0.0 km/s</span>
+        </div>
+        <div class="relative h-44">
+          <canvas id="speedChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Kayıtlı Sürüş Geçmişi -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white">Kayıtlı Sürüşlerin</h3>
+          <button id="clearHistoryBtn" type="button" class="hidden text-xs text-slate-400 hover:text-rose-400 transition">Temizle</button>
+        </div>
+        <div id="runHistoryList" class="space-y-2">
+          <p class="text-xs text-slate-400 py-3 text-center">Henüz tamamlanmış sürüş yok. Simülasyon veya GPS ile bir sürüş başlatıp bitirdiğinde burada listelenir.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== SEKME 3: GRUP & SOS ===================== -->
+    <section id="tab-safety" class="hidden space-y-4">
+      <!-- Acil Durum SOS Kartı -->
+      <div class="bg-gradient-to-br from-rose-950/70 via-slate-900 to-slate-900 border border-rose-500/40 rounded-3xl p-5 text-center space-y-4">
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 text-xs font-semibold">
+          <i data-lucide="shield-alert" class="w-4 h-4"></i>
+          <span>Dağ Güvenliği & Acil Durum</span>
+        </div>
+        <div>
+          <h2 class="text-lg font-bold text-white">Tek Dokunuşla Konumlu SOS</h2>
+          <p class="text-xs text-slate-300 mt-1">Düşme, yaralanma veya sis altında kaybolma anında son bilinen GPS koordinatını ve Google Haritalar linkini anında hazırlar.</p>
+        </div>
+
+        <div class="py-2 flex justify-center">
+          <button id="mainSosBtn" type="button" class="sos-pulse w-32 h-32 rounded-full bg-gradient-to-b from-rose-500 to-rose-700 hover:from-rose-400 hover:to-rose-600 active:scale-95 text-white font-black text-2xl tracking-wider shadow-2xl shadow-rose-900/60 border-4 border-rose-300/30 flex flex-col items-center justify-center transition">
+            <span>SOS</span>
+            <span class="text-[10px] font-semibold tracking-normal opacity-90 mt-0.5">ACİL YARDIM</span>
+          </button>
+        </div>
+
+        <div class="bg-slate-950/70 border border-slate-800 rounded-2xl p-3 text-left space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-400">Mevcut / Son Koordinat:</span>
+            <span id="safetyCoordsText" class="font-mono text-sky-300 font-semibold">38.5408, 35.5278</span>
+          </div>
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-400">Türkiye Acil Yardım / JAK:</span>
+            <span class="font-bold text-rose-300">112 Acil Çağrı</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Grup Konum Paylaşımı (Canlı Supabase) -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-4">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <i data-lucide="users" class="w-4 h-4 text-sky-400"></i>
+              <span>Canlı Grup Konum Odası</span>
+            </h3>
+            <p class="text-xs text-slate-400 mt-0.5">Aynı oda kodunu giren arkadaşlarınla haritada birbirinizi canlı görün.</p>
+          </div>
+          <span id="liveRoomBadge" class="px-2.5 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[10px] font-bold border border-slate-700 shrink-0">Bağlı Değil</span>
+        </div>
+
+        <div class="space-y-2.5">
+          <div>
+            <label for="riderNameInput" class="block text-[11px] text-slate-400 mb-1">Haritada Görünecek Adın</label>
+            <input id="riderNameInput" type="text" maxlength="20" placeholder="Örn: Berk, Ahmet..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+          </div>
+
+          <div>
+            <label for="roomCodeInput" class="block text-[11px] text-slate-400 mb-1">Oda Kodu</label>
+            <div class="flex items-center gap-1.5">
+              <input id="roomCodeInput" type="text" value="ERCIYES-2026" maxlength="16" class="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono font-bold text-sky-300 uppercase focus:outline-none focus:border-sky-400" />
+              <button id="newRoomBtn" type="button" class="px-2.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 shrink-0 transition" title="Yeni Kod Üret">
+                <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+              </button>
+              <button id="copyRoomBtn" type="button" class="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 text-xs font-bold shrink-0 transition">
+                Kopyala
+              </button>
+            </div>
+          </div>
+
+          <button id="toggleLiveSyncBtn" type="button" class="w-full py-3 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-sky-900/30 transition">
+            <i data-lucide="radio" class="w-4 h-4"></i>
+            <span id="liveSyncBtnLabel">Canlı Konum Paylaşımını Başlat</span>
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+          <div>
+            <div class="text-xs font-semibold text-white">Konumumu Haritada Göster</div>
+            <div class="text-[11px] text-slate-400">Açıkken konum pini haritada canlı güncellenir</div>
+          </div>
+          <button id="shareToggleBtn" type="button" role="switch" aria-checked="true" class="relative inline-flex h-6 w-11 items-center rounded-full bg-emerald-500 transition-colors">
+            <span id="shareToggleKnob" class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform translate-x-6"></span>
+          </button>
+        </div>
+
+        <!-- Odadaki Aktif Kullanıcılar -->
+        <div class="space-y-2 pt-1">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-200">Odadaki Kayakçılar <span id="roomMemberCount" class="text-sky-400">(0)</span></span>
+            <span id="lastSyncTimeText" class="text-[10px] text-slate-500">Henüz senkronize edilmedi</span>
+          </div>
+          <div id="roomMembersList" class="space-y-2">
+            <p class="text-xs text-slate-400 bg-slate-950/50 border border-slate-800/80 rounded-xl p-3 text-center">Canlı paylaşımı başlattığında aynı oda kodundaki arkadaşların burada ve haritada görünür.</p>
+          </div>
+        </div>
+
+        <!-- Supabase Bağlantı Ayarları (Açılır/Kapanır) -->
+        <details class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+          <summary class="text-[11px] font-semibold text-slate-400 cursor-pointer select-none flex items-center justify-between">
+            <span>Supabase Sunucu Ayarları (Hazır Bağlı)</span>
+            <span class="text-emerald-400">● Yapılandırıldı</span>
+          </summary>
+          <div class="mt-3 space-y-2">
+            <div>
+              <label for="sbUrlInput" class="block text-[10px] text-slate-500 mb-0.5">Project URL</label>
+              <input id="sbUrlInput" type="url" value="https://kiqvbmnsgvxxqhgllkig.supabase.co" class="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-slate-300" />
+            </div>
+            <div>
+              <label for="sbKeyInput" class="block text-[10px] text-slate-500 mb-0.5">Publishable Key</label>
+              <input id="sbKeyInput" type="text" value="sb_publishable_0LI-e9ojszx8FTmJ1MG5JA_8FCdBz43" class="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-slate-300" />
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <!-- Alt Navigasyon Çubuğu (Mobil Başparmak Dostu) -->
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur-lg border-t border-slate-800">
+    <div class="max-w-2xl mx-auto px-3 py-2 grid grid-cols-3 gap-1">
+      <button data-tab="map" type="button" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-sky-400 bg-sky-500/10 transition">
+        <i data-lucide="map" class="w-5 h-5"></i>
+        <span class="text-[11px] font-semibold mt-0.5">Harita & Pistler</span>
+      </button>
+      <button data-tab="ride" type="button" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 hover:text-slate-200 transition">
+        <i data-lucide="gauge" class="w-5 h-5"></i>
+        <span class="text-[11px] font-semibold mt-0.5">Kayış (GPS)</span>
+      </button>
+      <button data-tab="safety" type="button" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 hover:text-slate-200 transition">
+        <i data-lucide="shield-alert" class="w-5 h-5"></i>
+        <span class="text-[11px] font-semibold mt-0.5">Grup & SOS</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- SOS Onay & Paylaşım Modalı -->
+  <div id="sosModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-rose-500/50 rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2 text-rose-400 font-bold">
+          <i data-lucide="siren" class="w-5 h-5"></i>
+          <span>SOS Acil Durum Bildirimi</span>
+        </div>
+        <button id="closeSosModalBtn" type="button" class="text-slate-400 hover:text-white p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <p class="text-xs text-slate-300 leading-relaxed">
+        Aşağıdaki konum mesajı kopyalanıp WhatsApp/SMS üzerinden arkadaşlarına veya 112 ekiplerine iletilmek üzere hazırlandı:
+      </p>
+
+      <div id="sosMessagePreview" class="bg-slate-950 border border-slate-800 rounded-2xl p-3 text-xs font-mono text-rose-200 whitespace-pre-wrap select-all"></div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="copySosMsgBtn" type="button" class="py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition">
+          <i data-lucide="copy" class="w-4 h-4"></i>
+          <span>Mesajı Kopyala</span>
+        </button>
+        <a id="call112Link" href="tel:112" class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition">
+          <i data-lucide="phone-call" class="w-4 h-4 text-rose-400"></i>
+          <span>112'yi Ara</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Bildirimi -->
+  <div id="toast" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-50 opacity-0 transition-opacity duration-300">
+    <div id="toastText" class="bg-slate-800 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-xl border border-slate-700"></div>
+  </div>
+
+  <script>
+    // ===================== DOĞRULANMIŞ KAYAK MERKEZİ VERİLERİ =====================
+    const RESORTS = [
+      {
+        id: 'erciyes',
+        name: 'Erciyes Kayak Merkezi',
+        city: 'Kayseri · Erciyes Dağı',
+        coords: [38.5408, 35.5278],
+        bbox: [38.495, 35.465, 38.585, 35.590],
+        altitude: '2.088 – 3.346 m',
+        totalLength: '~65 km',
+        counts: '41 Pist · 14 Lift',
+        pistes: [
+          { id: 'e-1', name: 'Pist 1', difficulty: 'Zor', length: '2.465 m', drop: '2.939 m → 2.429 m', area: 'Hacılar' },
+          { id: 'e-1a', name: 'Pist 1a', difficulty: 'Orta', length: '243 m', drop: '2.939 m → 2.740 m', area: 'Hacılar' },
+          { id: 'e-1b', name: 'Pist 1b', difficulty: 'Orta', length: '2.673 m', drop: '2.429 m → 2.088 m', area: 'Hacılar' },
+          { id: 'e-2', name: 'Pist 2', difficulty: 'Orta', length: '2.665 m', drop: '2.939 m → 2.429 m', area: 'Hacılar' },
+          { id: 'e-2a', name: 'Pist 2a', difficulty: 'Orta', length: '1.227 m', drop: '2.830 m → 2.700 m', area: 'Hacılar' },
+          { id: 'e-2b', name: 'Pist 2b', difficulty: 'Orta', length: '990 m', drop: '2.780 m → 2.600 m', area: 'Hacılar' },
+          { id: 'e-3', name: 'Pist 3', difficulty: 'Kolay', length: '2.514 m', drop: '2.636 m → 2.410 m', area: 'Hacılar' },
+          { id: 'e-3a', name: 'Pist 3a', difficulty: 'Orta', length: '807 m', drop: '2.636 m → 2.429 m', area: 'Hacılar' },
+          { id: 'e-3b', name: 'Pist 3b', difficulty: 'Orta', length: '450 m', drop: '2.429 m → 2.250 m', area: 'Hacılar' },
+          { id: 'e-4', name: 'Pist 4', difficulty: 'Orta', length: '2.624 m', drop: '2.636 m → 2.088 m', area: 'Hacılar' },
+          { id: 'e-5', name: 'Pist 5', difficulty: 'Kolay', length: '2.561 m', drop: '2.641 m → 2.444 m', area: 'Hacılar–Hisarcık' },
+          { id: 'e-6', name: 'Pist 6', difficulty: 'Kolay', length: '1.281 m', drop: '2.598 m → 2.444 m', area: 'Hisarcık' },
+          { id: 'e-6a', name: 'Pist 6a', difficulty: 'Kolay', length: '673 m', drop: '2.542 m → 2.430 m', area: 'Hisarcık' },
+          { id: 'e-7', name: 'Pist 7 (En Uzun Kolay)', difficulty: 'Kolay', length: '2.882 m', drop: '2.601 m → 2.270 m', area: 'Hisarcık' },
+          { id: 'e-7a', name: 'Pist 7a', difficulty: 'Orta', length: '346 m', drop: '2.580 m → 2.490 m', area: 'Hisarcık' },
+          { id: 'e-8', name: 'Pist 8', difficulty: 'Zor', length: '1.510 m', drop: '2.601 m → 2.270 m', area: 'Hisarcık' },
+          { id: 'e-9', name: 'Pist 9', difficulty: 'Orta', length: '2.425 m', drop: '2.607 m → 2.266 m', area: 'Hisarcık' },
+          { id: 'e-10', name: 'Pist 10', difficulty: 'Orta', length: '1.050 m', drop: '2.607 m → 2.466 m', area: 'Hisarcık–Tekir' },
+          { id: 'e-10a', name: 'Pist 10a', difficulty: 'Kolay', length: '230 m', drop: '2.480 m → 2.239 m', area: 'Hisarcık–Tekir' },
+          { id: 'e-11', name: 'Pist 11', difficulty: 'Kolay', length: '2.075 m', drop: '2.466 m → 2.266 m', area: 'Hisarcık–Tekir' },
+          { id: 'e-11a', name: 'Pist 11a (Eğitim)', difficulty: 'Kolay', length: '640 m', drop: '2.377 m → 2.270 m', area: 'Hisarcık' },
+          { id: 'e-12', name: 'Pist 12', difficulty: 'Orta', length: '2.119 m', drop: '2.790 m → 2.380 m', area: 'Tekir' },
+          { id: 'e-13', name: 'Pist 13 (Gece Kayağı)', difficulty: 'Kolay', length: '1.650 m', drop: '2.466 m → 2.209 m', area: 'Tekir' },
+          { id: 'e-13a', name: 'Pist 13a', difficulty: 'Kolay', length: '920 m', drop: '2.360 m → 2.209 m', area: 'Tekir' },
+          { id: 'e-13b', name: 'Pist 13b', difficulty: 'Kolay', length: '1.750 m', drop: '2.466 m → 2.225 m', area: 'Tekir' },
+          { id: 'e-14', name: 'Pist 14 (En Uzun Pist)', difficulty: 'Zor', length: '4.210 m', drop: '3.346 m → 2.268 m', area: 'Hisarcık / Ottoman' },
+          { id: 'e-14a', name: 'Pist 14a', difficulty: 'Zor', length: '1.050 m', drop: '3.140 m → 2.790 m', area: 'Hisarcık' },
+          { id: 'e-15', name: 'Pist 15', difficulty: 'Orta', length: '2.370 m', drop: '2.637 m → 2.225 m', area: 'Develi' },
+          { id: 'e-15a', name: 'Pist 15a', difficulty: 'Orta', length: '1.100 m', drop: '2.637 m → 2.466 m', area: 'Develi' },
+          { id: 'e-15b', name: 'Pist 15b', difficulty: 'Orta', length: '2.250 m', drop: '2.637 m → 2.395 m', area: 'Develi' },
+          { id: 'e-15c', name: 'Pist 15c', difficulty: 'Orta', length: '1.700 m', drop: '2.580 m → 2.334 m', area: 'Develi' },
+          { id: 'e-16', name: 'Pist 16', difficulty: 'Kolay', length: '1.245 m', drop: '2.405 m → 2.222 m', area: 'Develi' },
+          { id: 'e-16a', name: 'Pist 16a', difficulty: 'Kolay', length: '1.360 m', drop: '2.405 m → 2.225 m', area: 'Develi' },
+          { id: 'e-16b', name: 'Pist 16b', difficulty: 'Kolay', length: '1.500 m', drop: '2.381 m → 2.294 m', area: 'Develi' },
+          { id: 'e-16c', name: 'Pist 16c', difficulty: 'Kolay', length: '1.150 m', drop: '2.360 m → 2.222 m', area: 'Develi' },
+          { id: 'e-17', name: 'Pist 17', difficulty: 'Zor', length: '1.860 m', drop: '3.346 m → 2.922 m', area: 'Hisarcık / Ottoman' },
+          { id: 'e-18', name: 'Pist 18', difficulty: 'Zor', length: '1.170 m', drop: '2.931 m → 2.710 m', area: 'Hisarcık' },
+          { id: 'e-18a', name: 'Pist 18a', difficulty: 'Orta', length: '1.930 m', drop: '2.710 m → 2.268 m', area: 'Hisarcık' },
+          { id: 'e-19', name: 'Pist 19', difficulty: 'Kolay', length: '1.500 m', drop: '2.343 m → 2.256 m', area: 'Develi–Tekir' },
+          { id: 'e-19a', name: 'Pist 19a', difficulty: 'Kolay', length: '1.150 m', drop: '2.343 m → 2.285 m', area: 'Develi–Tekir' },
+          { id: 'e-19b', name: 'Pist 19b', difficulty: 'Kolay', length: '750 m', drop: '2.290 m → 2.256 m', area: 'Develi–Tekir' }
+        ]
+      },
+      {
+        id: 'palandoken',
+        name: 'Palandöken Kayak Merkezi',
+        city: 'Erzurum · Ejder Tepesi',
+        coords: [39.8444, 41.2903],
+        bbox: [39.805, 41.235, 39.885, 41.335],
+        altitude: '2.148 – 3.140 m',
+        totalLength: '~60 km',
+        counts: '50 Pist · 2 Gondol',
+        pistes: [
+          { id: 'p-1a', name: '1A · Ejder', difficulty: 'Zor', length: '700 m', drop: 'FIS tescilli', area: 'Ejder Zirvesi & Üst Bölge' },
+          { id: 'p-4a', name: '4A · Kızılgeçit', difficulty: 'Kolay', length: '2.371 m', drop: 'Uzun mavi hat', area: 'Ejder Zirvesi & Üst Bölge' },
+          { id: 'p-4d', name: '4D · Geyik Kaya', difficulty: 'Orta', length: '800 m', drop: 'Üst bölge hattı', area: 'Ejder Zirvesi & Üst Bölge' },
+          { id: 'p-1b', name: '1B · Kuzey', difficulty: 'Zor', length: '2.000 m', drop: 'Gece kayağı', area: 'Ejder Zirvesi & Üst Bölge' },
+          { id: 'p-4b', name: '4B · Eğerli (En Uzun Mavi)', difficulty: 'Kolay', length: '3.728 m', drop: 'Üst bölge başlangıç', area: 'Ejder Zirvesi & Üst Bölge' },
+          { id: 'p-2', name: '2 · Kapıkaya', difficulty: 'Zor', length: '1.900 m', drop: 'FIS tescilli', area: 'Ejder Zirvesi & Üst Bölge' },
+          { id: 'p-5b', name: '5B · Çifte Sivri', difficulty: 'Zor', length: '1.000 m', drop: 'Üst bölge hattı', area: 'Ejder Zirvesi & Üst Bölge' },
+          { id: 'p-14', name: '14 · Yusufun Dere', difficulty: 'Zor', length: '650 m', drop: 'Üst bölge hattı', area: 'Ejder Zirvesi & Üst Bölge' },
+          { id: 'p-4e', name: '4E · Şanlı Asker', difficulty: 'Zor', length: '1.800 m', drop: 'Üst bölge hattı', area: 'Ejder Zirvesi & Üst Bölge' },
+          { id: 'p-4c', name: '4C · Dadaş', difficulty: 'Kolay', length: '411 m', drop: 'Üst bölge bağlantı', area: 'Ejder Zirvesi & Üst Bölge' },
+          { id: 'p-kirkg', name: 'Kırkgöze', difficulty: 'Kolay', length: '2.833 m', drop: 'Orta bölge', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-3', name: '3 · Viranşehir', difficulty: 'Zor', length: '900 m', drop: 'Orta bölge', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-7a', name: '7A · Kardelen', difficulty: 'Orta', length: '900 m', drop: 'Gece kayağı', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-7b', name: '7B · Boz Yokuş', difficulty: 'Orta', length: '900 m', drop: 'Gece kayağı', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-9', name: '9 · Vadi', difficulty: 'Orta', length: '1.300 m', drop: 'Gece kayağı', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-13a', name: '13A · Dereboğazı', difficulty: 'Kolay', length: '473 m', drop: 'Bağlantı pisti', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-6a', name: '6A · Murat Dedeman', difficulty: 'Kolay', length: '1.070 m', drop: 'Gece kayağı', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-8', name: '8 · Boran', difficulty: 'Orta', length: '1.300 m', drop: 'Orta bölge', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-13d', name: '13D · Vilayetler', difficulty: 'Kolay', length: '813 m', drop: 'Bağlantı pisti', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-13b', name: '13B · Vilayetler', difficulty: 'Zor', length: '193 m', drop: 'Kısa dik bağlantı', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-13c', name: '13C · Vilayetler', difficulty: 'Kolay', length: '1.500 m', drop: 'Orta bölge', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-6b', name: '6B · Gelincik', difficulty: 'Kolay', length: '1.986 m', drop: 'Gece kayağı', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-12b', name: '12B · Kırkdeğirmen', difficulty: 'Kolay', length: '2.146 m', drop: 'Orta bölge', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-carik', name: 'Çarık Yırtan', difficulty: 'Orta', length: '1.100 m', drop: 'Orta bölge', area: 'Vadi – Dedeman – Vilayetler' },
+          { id: 'p-11', name: '11 · Fırtına', difficulty: 'Orta', length: '1.600 m', drop: 'Ana pist ağı', area: 'Diğer Pistler' },
+          { id: 'p-3a', name: 'Pist 3A', difficulty: 'Zor', length: '2.400 m', drop: 'Ana pist ağı', area: 'Diğer Pistler' },
+          { id: 'p-3b', name: 'Pist 3B', difficulty: 'Zor', length: '1.250 m', drop: 'Ana pist ağı', area: 'Diğer Pistler' },
+          { id: 'p-5a', name: 'Pist 5A', difficulty: 'Zor', length: '1.060 m', drop: 'Ana pist ağı', area: 'Diğer Pistler' },
+          { id: 'p-5c', name: 'Pist 5C', difficulty: 'Zor', length: '1.890 m', drop: 'Ana pist ağı', area: 'Diğer Pistler' },
+          { id: 'p-15a', name: 'Pist 15A', difficulty: 'Zor', length: '1.250 m', drop: 'Ana pist ağı', area: 'Diğer Pistler' },
+          { id: 'p-15b', name: 'Pist 15B', difficulty: 'Zor', length: '1.325 m', drop: 'Ana pist ağı', area: 'Diğer Pistler' },
+          { id: 'p-baglanti', name: 'Bağlantı Yolu', difficulty: 'Zor', length: '1.450 m', drop: 'Geçiş hattı', area: 'Diğer Pistler' },
+          { id: 'p-snowpark', name: 'Snowpark (Slopestyle)', difficulty: 'Zor', length: '1.950 m', drop: 'Gece kayağı', area: 'Freestyle & Özel Parkurlar' },
+          { id: 'p-halfpipe', name: 'Halfpipe', difficulty: 'Zor', length: '255 m', drop: 'Gece kayağı', area: 'Freestyle & Özel Parkurlar' },
+          { id: 'p-moguls', name: 'Moguls', difficulty: 'Zor', length: '1.600 m', drop: 'Özel parkur', area: 'Freestyle & Özel Parkurlar' },
+          { id: 'p-speed', name: 'Speed Slope', difficulty: 'Zor', length: '900 m', drop: 'Hız parkuru', area: 'Freestyle & Özel Parkurlar' },
+          { id: 'p-s35', name: 'S-35 · Sway-1', difficulty: 'Kolay', length: '800 m', drop: 'Sway hattı', area: 'Sway Bölgesi' },
+          { id: 'p-s36', name: 'S-36 · Sway-2', difficulty: 'Zor', length: '600 m', drop: 'Sway hattı', area: 'Sway Bölgesi' },
+          { id: 'p-s37', name: 'S-37 · Sway-3', difficulty: 'Zor', length: '340 m', drop: 'Sway hattı', area: 'Sway Bölgesi' },
+          { id: 'p-s38', name: 'S-38 · Sway-4', difficulty: 'Zor', length: '600 m', drop: 'Sway hattı', area: 'Sway Bölgesi' },
+          { id: 'p-s39', name: 'S-39 · Sway-5A', difficulty: 'Zor', length: '600 m', drop: 'Sway hattı', area: 'Sway Bölgesi' },
+          { id: 'p-s40', name: 'S-40 · Sway-5B', difficulty: 'Zor', length: '600 m', drop: 'Sway hattı', area: 'Sway Bölgesi' },
+          { id: 'p-s41', name: 'S-41 · Sway-6', difficulty: 'Orta', length: '1.000 m', drop: 'Sway hattı', area: 'Sway Bölgesi' },
+          { id: 'p-s42', name: 'S-42 · Sway-7', difficulty: 'Zor', length: '800 m', drop: 'Sway hattı', area: 'Sway Bölgesi' },
+          { id: 'p-s43', name: 'S-43 · Sway-8', difficulty: 'Orta', length: '500 m', drop: 'Sway hattı', area: 'Sway Bölgesi' },
+          { id: 'p-s44', name: 'S-44 · Acemi', difficulty: 'Kolay', length: '350 m', drop: 'Başlangıç pisti', area: 'Sway Bölgesi' },
+          { id: 'p-s45', name: 'S-45 · Olimpiyat', difficulty: 'Kolay', length: '550 m', drop: 'Sway hattı', area: 'Sway Bölgesi' },
+          { id: 'p-s46', name: 'S-46 · Kanyon', difficulty: 'Kolay', length: '1.160 m', drop: 'Sway hattı', area: 'Sway Bölgesi' },
+          { id: 'p-s47', name: 'S-47 · Zor Tepe', difficulty: 'Zor', length: '860 m', drop: 'Sway hattı', area: 'Sway Bölgesi' },
+          { id: 'p-s48', name: 'S-48 · Tavşanlı Yol', difficulty: 'Orta', length: '1.700 m', drop: 'Sway hattı', area: 'Sway Bölgesi' }
+        ]
+      },
+      {
+        id: 'uludag',
+        name: 'Uludağ Kayak Merkezi',
+        city: 'Bursa · 1. & 2. Gelişim',
+        coords: [40.1075, 29.1290],
+        bbox: [40.075, 29.095, 40.135, 29.165],
+        altitude: '1.781 – 2.322 m',
+        totalLength: '~25 km',
+        counts: '43 Pist · 22 Lift',
+        pistes: [
+          { id: 'u-kusak', name: 'Kuşaklıkaya Hattı', difficulty: 'Orta', length: '1.500 m', drop: '2. Gelişim Bölgesi', area: 'Uzun iniş hattı' },
+          { id: 'u-tutyeli', name: 'Tutyeli Hattı', difficulty: 'Orta', length: '1.300 m', drop: '1. Gelişim Bölgesi', area: 'Popüler snowboard hattı' },
+          { id: 'u-maden', name: 'Maden Hattı', difficulty: 'Orta', length: 'Uzun iniş', drop: '2. Gelişim Bölgesi', area: 'Geniş pist yapısı' }
+        ]
+      },
+      {
+        id: 'kartalkaya',
+        name: 'Kartalkaya Kayak Merkezi',
+        city: 'Bolu · Köroğlu Dağları',
+        coords: [40.5900, 31.8100],
+        bbox: [40.565, 31.780, 40.620, 31.845],
+        altitude: '1.850 – 2.200 m',
+        totalLength: '~38,5 km',
+        counts: '2 Sistem · 17 Lift',
+        pistes: [
+          { id: 'k-doruk', name: 'Dorukkaya Pist Ağı', difficulty: 'Kolay', length: '20 km toplam', drop: '1.850 – 2.200 m', area: 'Geniş, başlangıç dostu' },
+          { id: 'k-kartal', name: 'Kartal Pist Ağı', difficulty: 'Zor', length: '18,5 km toplam', drop: '1.850 – 2.200 m', area: 'Daha uzun ve dik inişler' }
+        ]
+      }
+    ];
+
+    // ===================== UYGULAMA DURUMU =====================
+    const state = {
+      activeTab: 'map',
+      selectedResortId: 'erciyes',
+      difficultyFilter: 'all',
+      pisteSearch: '',
+      mapLayer: 'topo',
+      showLifts: true,
+      sharingEnabled: true,
+      sosActive: false,
+      liveSyncActive: false,
+      riderId: '',
+      riderName: '',
+      groupMembers: [],
+      tracking: {
+        active: false,
+        paused: false,
+        mode: 'gps', // 'gps' | 'sim'
+        elapsedSec: 0,
+        distanceKm: 0,
+        currentSpeedKmh: 0,
+        maxSpeedKmh: 0,
+        speedHistory: [],
+        timeLabels: [],
+        pathCoords: [],
+        lastCoord: [38.5408, 35.5278]
+      },
+      savedRuns: []
+    };
+
+    let map = null;
+    let topoTileLayer = null;
+    let satTileLayer = null;
+    let resortMarker = null;
+    let userMarker = null;
+    let trackPolyline = null;
+    let osmPisteLayerGroup = null;
+    let osmLiftLayerGroup = null;
+    const osmGeoJsonCache = {};
+    let groupMarkersLayer = null;
+    let liveSyncInterval = null;
+    let liveGeoWatchId = null;
+    let speedChart = null;
+    let timerInterval = null;
+    let simInterval = null;
+    let geoWatchId = null;
+    let toastTimer = null;
+
+    // ===================== YARDIMCI FONKSİYONLAR =====================
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      const toastText = document.getElementById('toastText');
+      toastText.textContent = msg;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 2600);
+    }
+
+    function copyText(text, successMsg) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(successMsg)).catch(() => fallbackCopy(text, successMsg));
+      } else {
+        fallbackCopy(text, successMsg);
+      }
+    }
+
+    function fallbackCopy(text, successMsg) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg);
+      } catch (e) {
+        showToast('Kopyalama desteklenmedi, metni seçerek kopyalayın.');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function formatDuration(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    function getSelectedResort() {
+      return RESORTS.find(r => r.id === state.selectedResortId) || RESORTS[0];
+    }
+
+    function loadSavedRuns() {
+      try {
+        const raw = localStorage.getItem('snowtrack_runs_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) state.savedRuns = parsed;
+        }
+      } catch (e) {}
+    }
+
+    function persistSavedRuns() {
+      try {
+        localStorage.setItem('snowtrack_runs_v1', JSON.stringify(state.savedRuns));
+      } catch (e) {}
+    }
+
+    // ===================== HARİTA KURULUMU =====================
+    function initMap() {
+      const resort = getSelectedResort();
+      map = L.map('map', { zoomControl: false }).setView(resort.coords, 13);
+      L.control.zoom({ position: 'topright' }).addTo(map);
+
+      topoTileLayer = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 18,
+        attribution: 'Esri World Topo'
+      }).addTo(map);
+
+      satTileLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 18,
+        attribution: 'Esri World Imagery'
+      });
+
+      osmPisteLayerGroup = L.layerGroup().addTo(map);
+      osmLiftLayerGroup = L.layerGroup().addTo(map);
+      groupMarkersLayer = L.layerGroup().addTo(map);
+      trackPolyline = L.polyline([], { color: '#38bdf8', weight: 4, opacity: 0.9 }).addTo(map);
+      updateMapResort(resort);
+    }
+
+    function updateMapResort(resort) {
+      if (!map) return;
+      map.flyTo(resort.coords, 13, { duration: 0.8 });
+
+      if (resortMarker) map.removeLayer(resortMarker);
+      resortMarker = L.circleMarker(resort.coords, {
+        radius: 9,
+        fillColor: '#0ea5e9',
+        color: '#ffffff',
+        weight: 2.5,
+        fillOpacity: 0.95
+      }).addTo(map).bindPopup(`<b>${resort.name}</b><br>${resort.altitude} · ${resort.totalLength}`);
+
+      if (!state.tracking.active) {
+        state.tracking.lastCoord = [...resort.coords];
+        updateSafetyCoordsUI();
+      }
+      updateUserPin();
+      loadOsmPistesForResort(resort, false);
+    }
+
+    // ===================== OPENSTREETMAP OVERPASS -> GEOJSON =====================
+    function getPisteStyle(difficulty) {
+      switch (difficulty) {
+        case 'novice': return { color: '#22c55e', label: 'Başlangıç (Yeşil)', weight: 3.5 };
+        case 'easy': return { color: '#38bdf8', label: 'Kolay (Mavi)', weight: 3.5 };
+        case 'intermediate': return { color: '#ef4444', label: 'Orta (Kırmızı)', weight: 4 };
+        case 'advanced':
+        case 'expert': return { color: '#0f172a', outline: '#f8fafc', label: 'Zor (Siyah)', weight: 4 };
+        case 'freeride': return { color: '#f59e0b', label: 'Freeride (Sarı)', weight: 3.5 };
+        default: return { color: '#a855f7', label: 'Pist', weight: 3 };
+      }
+    }
+
+    function computeLineLengthMeters(coords) {
+      let meters = 0;
+      for (let i = 1; i < coords.length; i++) {
+        meters += haversineKm(coords[i - 1][1], coords[i - 1][0], coords[i][1], coords[i][0]) * 1000;
+      }
+      return Math.round(meters);
+    }
+
+    function overpassToGeoJson(elements) {
+      const features = [];
+      (elements || []).forEach(el => {
+        if (el.type !== 'way' || !Array.isArray(el.geometry) || el.geometry.length < 2) return;
+        const coords = el.geometry.map(pt => [pt.lon, pt.lat]);
+        const tags = el.tags || {};
+        const isLift = Boolean(tags.aerialway);
+        const lengthM = computeLineLengthMeters(coords);
+        features.push({
+          type: 'Feature',
+          properties: {
+            osm_id: el.id,
+            kind: isLift ? 'lift' : 'piste',
+            name: tags['piste:name'] || tags.name || (tags.ref ? `Pist ${tags.ref}` : (isLift ? 'Mekanik Tesis / Lift' : 'İsimsiz Pist')),
+            ref: tags.ref || '',
+            difficulty: tags['piste:difficulty'] || 'unknown',
+            aerialway: tags.aerialway || '',
+            length_m: lengthM
+          },
+          geometry: {
+            type: 'LineString',
+            coordinates: coords
+          }
+        });
+      });
+      return { type: 'FeatureCollection', features };
+    }
+
+    function renderOsmGeoJson(geojson, resortName) {
+      if (!osmPisteLayerGroup || !osmLiftLayerGroup) return;
+      osmPisteLayerGroup.clearLayers();
+      osmLiftLayerGroup.clearLayers();
+
+      let pisteCount = 0;
+      let liftCount = 0;
+
+      const pisteFeatures = geojson.features.filter(f => f.properties.kind === 'piste');
+      const liftFeatures = geojson.features.filter(f => f.properties.kind === 'lift');
+      pisteCount = pisteFeatures.length;
+      liftCount = liftFeatures.length;
+
+      // Siyah pistlerin haritada net görünmesi için beyaz dış kontur + ana çizgi
+      L.geoJSON({ type: 'FeatureCollection', features: pisteFeatures }, {
+        style: f => {
+          const st = getPisteStyle(f.properties.difficulty);
+          return {
+            color: st.outline || '#020617',
+            weight: st.weight + 2.5,
+            opacity: st.outline ? 0.85 : 0.45,
+            lineCap: 'round'
+          };
+        },
+        interactive: false
+      }).addTo(osmPisteLayerGroup);
+
+      L.geoJSON({ type: 'FeatureCollection', features: pisteFeatures }, {
+        style: f => {
+          const st = getPisteStyle(f.properties.difficulty);
+          return {
+            color: st.color,
+            weight: st.weight,
+            opacity: 0.95,
+            lineCap: 'round'
+          };
+        },
+        onEachFeature: (feature, layer) => {
+          const p = feature.properties;
+          const st = getPisteStyle(p.difficulty);
+          const distText = p.length_m >= 1000 ? `${(p.length_m / 1000).toFixed(2)} km` : `${p.length_m} m`;
+          layer.bindPopup(
+            `<div style="font-family:Inter,sans-serif;min-width:150px;">
+              <div style="font-weight:700;font-size:13px;color:#0f172a;">${p.name}</div>
+              <div style="font-size:11px;color:#475569;margin-top:2px;">Zorluk: <b>${st.label}</b></div>
+              <div style="font-size:11px;color:#0284c7;margin-top:2px;">OSM Çizgi Uzunluğu: <b>${distText}</b></div>
+            </div>`
+          );
+        }
+      }).addTo(osmPisteLayerGroup);
+
+      L.geoJSON({ type: 'FeatureCollection', features: liftFeatures }, {
+        style: {
+          color: '#e2e8f0',
+          weight: 2,
+          dashArray: '6, 6',
+          opacity: 0.85
+        },
+        onEachFeature: (feature, layer) => {
+          const p = feature.properties;
+          const distText = p.length_m >= 1000 ? `${(p.length_m / 1000).toFixed(2)} km` : `${p.length_m} m`;
+          layer.bindPopup(
+            `<div style="font-family:Inter,sans-serif;min-width:140px;">
+              <div style="font-weight:700;font-size:13px;color:#0f172a;">🚡 ${p.name}</div>
+              <div style="font-size:11px;color:#475569;margin-top:2px;">Hat Uzunluğu: <b>${distText}</b></div>
+            </div>`
+          );
+        }
+      }).addTo(osmLiftLayerGroup);
+
+      if (state.showLifts) {
+        if (!map.hasLayer(osmLiftLayerGroup)) map.addLayer(osmLiftLayerGroup);
+      } else {
+        if (map.hasLayer(osmLiftLayerGroup)) map.removeLayer(osmLiftLayerGroup);
+      }
+
+      document.getElementById('osmStatusText').textContent =
+        `OSM Canlı GeoJSON (${resortName.replace(' Kayak Merkezi', '')}): ${pisteCount} pist çizgisi · ${liftCount} lift`;
+    }
+
+    function loadCachedOsmFromStorage(resortId) {
+      try {
+        const raw = localStorage.getItem(`snowtrack_osm_${resortId}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.features) && parsed.features.length) return parsed;
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function saveOsmToStorage(resortId, geojson) {
+      try {
+        localStorage.setItem(`snowtrack_osm_${resortId}`, JSON.stringify(geojson));
+      } catch (e) {}
+    }
+
+    async function fetchWithTimeout(url, timeoutMs) {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const resp = await fetch(url, { method: 'GET', signal: controller.signal });
+        clearTimeout(id);
+        return resp;
+      } catch (err) {
+        clearTimeout(id);
+        throw err;
+      }
+    }
+
+    let osmRequestToken = 0;
+
+    async function loadOsmPistesForResort(resort, forceRefresh) {
+      const loadingPill = document.getElementById('osmLoadingPill');
+      const statusText = document.getElementById('osmStatusText');
+      const myToken = ++osmRequestToken;
+
+      if (!forceRefresh) {
+        if (!osmGeoJsonCache[resort.id]) {
+          const stored = loadCachedOsmFromStorage(resort.id);
+          if (stored) osmGeoJsonCache[resort.id] = stored;
+        }
+        if (osmGeoJsonCache[resort.id]) {
+          loadingPill.classList.add('hidden');
+          renderOsmGeoJson(osmGeoJsonCache[resort.id], resort.name);
+          return;
+        }
+      }
+
+      loadingPill.classList.remove('hidden');
+      const shortName = resort.name.replace(' Kayak Merkezi', '');
+      statusText.textContent = `${shortName} OSM pist çizgileri çekiliyor...`;
+
+      const [sLat, wLng, nLat, eLng] = resort.bbox;
+      const query = `[out:json][timeout:12];(way["piste:type"="downhill"](${sLat},${wLng},${nLat},${eLng});way["aerialway"~"gondola|chair_lift|drag_lift|t-bar|platter|magic_carpet"](${sLat},${wLng},${nLat},${eLng}););out body geom;`;
+      const encoded = encodeURIComponent(query);
+
+      const endpoints = [
+        { name: 'Private.coffee', url: `https://overpass.private.coffee/api/interpreter?data=${encoded}` },
+        { name: 'VK Maps', url: `https://maps.mail.ru/osm/tools/overpass/api/interpreter?data=${encoded}` },
+        { name: 'Overpass.de', url: `https://overpass-api.de/api/interpreter?data=${encoded}` }
+      ];
+
+      let loaded = false;
+      for (const ep of endpoints) {
+        if (myToken !== osmRequestToken) return;
+        statusText.textContent = `${shortName} pist çizgileri (${ep.name}) deneniyor...`;
+        try {
+          const resp = await fetchWithTimeout(ep.url, 9000);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const data = await resp.json();
+          const geojson = overpassToGeoJson(data.elements);
+          if (!geojson.features.length) throw new Error('Boş sonuç');
+          osmGeoJsonCache[resort.id] = geojson;
+          saveOsmToStorage(resort.id, geojson);
+          if (myToken === osmRequestToken && state.selectedResortId === resort.id) {
+            renderOsmGeoJson(geojson, resort.name);
+          }
+          loaded = true;
+          break;
+        } catch (err) {
+          // Sonraki hızlı sunucuyu dene
+        }
+      }
+
+      if (myToken !== osmRequestToken) return;
+      loadingPill.classList.add('hidden');
+      if (!loaded && state.selectedResortId === resort.id) {
+        if (osmPisteLayerGroup) osmPisteLayerGroup.clearLayers();
+        if (osmLiftLayerGroup) osmLiftLayerGroup.clearLayers();
+        statusText.textContent = 'OSM sunucularına ulaşılamadı (yoğunluk/ağ kısıtı). Yenile ile tekrar deneyebilirsin.';
+      }
+    }
+
+    function updateUserPin() {
+      if (!map) return;
+      if (userMarker) {
+        map.removeLayer(userMarker);
+        userMarker = null;
+      }
+      if (state.sharingEnabled && state.tracking.lastCoord) {
+        userMarker = L.circleMarker(state.tracking.lastCoord, {
+          radius: 7,
+          fillColor: state.sosActive ? '#e11d48' : '#10b981',
+          color: '#ffffff',
+          weight: 2,
+          fillOpacity: 1
+        }).addTo(map).bindTooltip(state.sosActive ? 'SOS Konumun' : 'Senin Konumun', { direction: 'top' });
+      }
+    }
+
+    // ===================== ARAYÜZ RENDER =====================
+    function renderResortSelector() {
+      const container = document.getElementById('resortSelector');
+      container.innerHTML = RESORTS.map(r => {
+        const active = r.id === state.selectedResortId;
+        return `<button data-resort="${r.id}" type="button" class="resort-pill shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+          active
+            ? 'bg-sky-500 text-slate-950 shadow-md shadow-sky-500/25'
+            : 'bg-slate-900 text-slate-300 border border-slate-800 hover:border-slate-700'
+        }">${r.name.replace(' Kayak Merkezi', '')}</button>`;
+      }).join('');
+
+      container.querySelectorAll('.resort-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.selectedResortId = btn.dataset.resort;
+          state.difficultyFilter = 'all';
+          state.pisteSearch = '';
+          const searchEl = document.getElementById('pisteSearchInput');
+          if (searchEl) searchEl.value = '';
+          renderResortSelector();
+          renderResortSummary();
+          renderDifficultyFilters();
+          renderPistes();
+          updateMapResort(getSelectedResort());
+        });
+      });
+    }
+
+    function renderResortSummary() {
+      const r = getSelectedResort();
+      document.getElementById('resortName').textContent = r.name;
+      document.getElementById('resortCity').textContent = r.city;
+      document.getElementById('resortAltitude').textContent = r.altitude;
+      document.getElementById('resortTotalLength').textContent = r.totalLength;
+      document.getElementById('resortCounts').textContent = r.counts;
+    }
+
+    function renderDifficultyFilters() {
+      document.querySelectorAll('.diff-btn').forEach(btn => {
+        const isActive = btn.dataset.diff === state.difficultyFilter;
+        if (isActive) {
+          btn.className = 'diff-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950';
+        } else {
+          btn.className = 'diff-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700';
+        }
+      });
+    }
+
+    function renderPistes() {
+      const r = getSelectedResort();
+      const list = document.getElementById('pisteList');
+      const q = (state.pisteSearch || '').trim().toLocaleLowerCase('tr-TR');
+      const filtered = r.pistes.filter(p => {
+        const diffOk = state.difficultyFilter === 'all' || p.difficulty === state.difficultyFilter;
+        const textOk = !q ||
+          p.name.toLocaleLowerCase('tr-TR').includes(q) ||
+          p.area.toLocaleLowerCase('tr-TR').includes(q) ||
+          p.drop.toLocaleLowerCase('tr-TR').includes(q);
+        return diffOk && textOk;
+      });
+
+      const countBadge = document.getElementById('pisteCountBadge');
+      if (countBadge) {
+        countBadge.textContent = `(${filtered.length} / ${r.pistes.length})`;
+      }
+
+      if (!filtered.length) {
+        list.innerHTML = `<div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 text-center text-xs text-slate-400">Aramanıza veya seçili zorluğa uygun pist bulunamadı.</div>`;
+        return;
+      }
+
+      list.innerHTML = filtered.map(p => {
+        let badgeStyle = 'bg-sky-500/20 text-sky-300 border-sky-500/30';
+        if (p.difficulty === 'Orta') badgeStyle = 'bg-rose-500/20 text-rose-300 border-rose-500/30';
+        if (p.difficulty === 'Zor') badgeStyle = 'bg-slate-800 text-white border-slate-600';
+
+        return `
+          <div class="bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-2xl p-3.5 flex items-center justify-between gap-3 transition">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold border ${badgeStyle}">${p.difficulty}</span>
+                <span class="text-sm font-bold text-white truncate">${p.name}</span>
+              </div>
+              <div class="text-xs text-slate-400 mt-1 truncate">${p.area} · ${p.drop}</div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-sm font-extrabold text-sky-300">${p.length}</div>
+              <div class="text-[10px] text-slate-500">Uzunluk</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ===================== HIZ GRAFİĞİ =====================
+    function initChart() {
+      const ctx = document.getElementById('speedChart').getContext('2d');
+      speedChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: ['00:00'],
+          datasets: [{
+            label: 'Hız (km/s)',
+            data: [0],
+            borderColor: '#38bdf8',
+            backgroundColor: 'rgba(56, 189, 248, 0.15)',
+            borderWidth: 2.5,
+            fill: true,
+            tension: 0.35,
+            pointRadius: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 250 },
+          plugins: { legend: { display: false } },
+          scales: {
+            x: {
+              grid: { color: 'rgba(148, 163, 184, 0.08)' },
+              ticks: { color: '#94a3b8', font: { size: 10 }, maxTicksLimit: 6 }
+            },
+            y: {
+              beginAtZero: true,
+              suggestedMax: 45,
+              grid: { color: 'rgba(148, 163, 184, 0.08)' },
+              ticks: { color: '#94a3b8', font: { size: 10 } }
+            }
+          }
+        }
+      });
+    }
+
+    function updateChart() {
+      if (!speedChart) return;
+      speedChart.data.labels = state.tracking.timeLabels.length ? state.tracking.timeLabels : ['00:00'];
+      speedChart.data.datasets[0].data = state.tracking.speedHistory.length ? state.tracking.speedHistory : [0];
+      speedChart.update('none');
+    }
+
+    // ===================== GPS & SİMÜLASYON KAYIT MOTORU =====================
+    function updateTrackingUI() {
+      const t = state.tracking;
+      document.getElementById('metricSpeed').textContent = t.currentSpeedKmh.toFixed(1);
+      document.getElementById('metricMaxSpeed').textContent = t.maxSpeedKmh.toFixed(1);
+      document.getElementById('metricDistance').textContent = t.distanceKm.toFixed(2);
+      document.getElementById('metricDuration').textContent = formatDuration(t.elapsedSec);
+
+      const avg = t.elapsedSec > 0 ? (t.distanceKm / (t.elapsedSec / 3600)) : 0;
+      document.getElementById('avgSpeedBadge').textContent = `Ort: ${avg.toFixed(1)} km/s`;
+
+      const startBtn = document.getElementById('startRideBtn');
+      const pauseBtn = document.getElementById('pauseRideBtn');
+      const stopBtn = document.getElementById('stopRideBtn');
+      const startLabel = document.getElementById('startRideLabel');
+
+      if (!t.active) {
+        startBtn.classList.remove('hidden');
+        pauseBtn.classList.add('hidden');
+        stopBtn.classList.add('hidden');
+        startLabel.textContent = 'Kayışı Başlat';
+        setGpsBadge('Beklemede', 'bg-slate-400');
+      } else if (t.paused) {
+        startBtn.classList.remove('hidden');
+        pauseBtn.classList.add('hidden');
+        stopBtn.classList.remove('hidden');
+        startLabel.textContent = 'Devam Et';
+        setGpsBadge('Duraklatıldı', 'bg-amber-400');
+      } else {
+        startBtn.classList.add('hidden');
+        pauseBtn.classList.remove('hidden');
+        stopBtn.classList.remove('hidden');
+        setGpsBadge(t.mode === 'sim' ? 'Simülasyon' : 'GPS Aktif', 'bg-emerald-400');
+      }
+      updateSafetyCoordsUI();
+    }
+
+    function setGpsBadge(text, dotColorClass) {
+      document.getElementById('gpsBadgeText').textContent = text;
+      const dot = document.getElementById('gpsDot');
+      dot.className = `w-2 h-2 rounded-full ${dotColorClass}`;
+      document.getElementById('headerStatus').textContent = `${getSelectedResort().name.replace(' Kayak Merkezi', '')} · ${text}`;
+    }
+
+    function recordPoint(lat, lng, speedMs) {
+      const t = state.tracking;
+      if (!t.active || t.paused) return;
+
+      if (t.pathCoords.length > 0) {
+        const prev = t.pathCoords[t.pathCoords.length - 1];
+        const segKm = haversineKm(prev[0], prev[1], lat, lng);
+        if (segKm < 0.5) {
+          t.distanceKm += segKm;
+        }
+      }
+
+      const speedKmh = Math.max(0, (speedMs || 0) * 3.6);
+      t.currentSpeedKmh = speedKmh;
+      if (speedKmh > t.maxSpeedKmh) t.maxSpeedKmh = speedKmh;
+
+      t.lastCoord = [lat, lng];
+      t.pathCoords.push([lat, lng]);
+      if (trackPolyline) trackPolyline.setLatLngs(t.pathCoords);
+      updateUserPin();
+
+      t.speedHistory.push(Number(speedKmh.toFixed(1)));
+      t.timeLabels.push(formatDuration(t.elapsedSec));
+      if (t.speedHistory.length > 40) {
+        t.speedHistory.shift();
+        t.timeLabels.shift();
+      }
+
+      updateTrackingUI();
+      updateChart();
+    }
+
+    function startTracking() {
+      const t = state.tracking;
+      if (!t.active) {
+        t.active = true;
+        t.paused = false;
+        t.elapsedSec = 0;
+        t.distanceKm = 0;
+        t.currentSpeedKmh = 0;
+        t.maxSpeedKmh = 0;
+        t.speedHistory = [];
+        t.timeLabels = [];
+        t.pathCoords = [];
+        if (trackPolyline) trackPolyline.setLatLngs([]);
+      } else {
+        t.paused = false;
+      }
+
+      clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        if (state.tracking.active && !state.tracking.paused) {
+          state.tracking.elapsedSec += 1;
+          updateTrackingUI();
+        }
+      }, 1000);
+
+      if (t.mode === 'sim') {
+        startSimulationLoop();
+        showToast('Simülasyon başlatıldı — pist inişi canlandırılıyor.');
+      } else {
+        startRealGpsWatch();
+      }
+      updateTrackingUI();
+    }
+
+    function startRealGpsWatch() {
+      if (!navigator.geolocation) {
+        showToast('Tarayıcı GPS desteklemiyor; Simülasyon moduna geçiliyor.');
+        setTrackingMode('sim');
+        startSimulationLoop();
+        return;
+      }
+      if (geoWatchId !== null) navigator.geolocation.clearWatch(geoWatchId);
+      geoWatchId = navigator.geolocation.watchPosition(
+        pos => {
+          const { latitude, longitude, speed } = pos.coords;
+          recordPoint(latitude, longitude, speed !== null ? speed : 0);
+        },
+        () => {
+          showToast('GPS sinyali alınamadı. Evden test için Simülasyon modunu seçebilirsin.');
+        },
+        { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+      );
+    }
+
+    function startSimulationLoop() {
+      clearInterval(simInterval);
+      const resort = getSelectedResort();
+      let simLat = state.tracking.pathCoords.length ? state.tracking.lastCoord[0] : resort.coords[0];
+      let simLng = state.tracking.pathCoords.length ? state.tracking.lastCoord[1] : resort.coords[1];
+      let step = 0;
+
+      simInterval = setInterval(() => {
+        if (!state.tracking.active || state.tracking.paused) return;
+        step += 1;
+        // Gerçekçi snowboard hız eğrisi (18 - 46 km/s arası slalom)
+        const speedKmh = 24 + Math.sin(step * 0.45) * 12 + (Math.random() * 6);
+        const speedMs = speedKmh / 3.6;
+        // Yaklaşık 1 saniyelik güneydoğu pist inişi
+        const deltaLat = -(speedMs / 111320);
+        const deltaLng = (Math.sin(step * 0.5) * 0.00008) + 0.00004;
+        simLat += deltaLat;
+        simLng += deltaLng;
+        recordPoint(simLat, simLng, speedMs);
+      }, 1000);
+    }
+
+    function pauseTracking() {
+      state.tracking.paused = true;
+      state.tracking.currentSpeedKmh = 0;
+      updateTrackingUI();
+      showToast('Kayış duraklatıldı.');
+    }
+
+    function stopAndSaveTracking() {
+      clearInterval(timerInterval);
+      clearInterval(simInterval);
+      if (geoWatchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(geoWatchId);
+        geoWatchId = null;
+      }
+
+      const t = state.tracking;
+      if (t.elapsedSec >= 3) {
+        const run = {
+          id: Date.now(),
+          resort: getSelectedResort().name.replace(' Kayak Merkezi', ''),
+          date: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+          mode: t.mode === 'sim' ? 'Simülasyon' : 'GPS',
+          duration: formatDuration(t.elapsedSec),
+          distanceKm: t.distanceKm.toFixed(2),
+          maxSpeedKmh: t.maxSpeedKmh.toFixed(1)
+        };
+        state.savedRuns.unshift(run);
+        persistSavedRuns();
+        renderRunHistory();
+        showToast('Sürüş kaydedildi!');
+      } else {
+        showToast('Sürüş sonlandırıldı.');
+      }
+
+      t.active = false;
+      t.paused = false;
+      t.currentSpeedKmh = 0;
+      updateTrackingUI();
+    }
+
+    function renderRunHistory() {
+      const container = document.getElementById('runHistoryList');
+      const clearBtn = document.getElementById('clearHistoryBtn');
+      if (!state.savedRuns.length) {
+        clearBtn.classList.add('hidden');
+        container.innerHTML = `<p class="text-xs text-slate-400 py-3 text-center">Henüz tamamlanmış sürüş yok. Simülasyon veya GPS ile bir sürüş başlatıp bitirdiğinde burada listelenir.</p>`;
+        return;
+      }
+      clearBtn.classList.remove('hidden');
+      container.innerHTML = state.savedRuns.map(run => `
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold text-white">${run.resort} <span class="text-[10px] font-medium text-slate-400">· ${run.date} (${run.mode})</span></div>
+            <div class="text-[11px] text-slate-400 mt-0.5">Süre: ${run.duration} · Mesafe: ${run.distanceKm} km</div>
+          </div>
+          <div class="text-right">
+            <div class="text-sm font-extrabold text-amber-400">${run.maxSpeedKmh} km/s</div>
+            <div class="text-[10px] text-slate-500">Maks. Hız</div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function setTrackingMode(mode) {
+      if (state.tracking.active) {
+        showToast('Mod değiştirmek için önce mevcut kayışı bitirin.');
+        return;
+      }
+      state.tracking.mode = mode;
+      const gpsBtn = document.getElementById('modeGpsBtn');
+      const simBtn = document.getElementById('modeSimBtn');
+      const hint = document.getElementById('rideSourceHint');
+
+      if (mode === 'gps') {
+        gpsBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition';
+        simBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
+        hint.textContent = "Gerçek GPS modu: Başlat'a dokununca konum izni istenir.";
+      } else {
+        simBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition';
+        gpsBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
+        hint.textContent = 'Simülasyon modu: Evden hız, mesafe ve harita rotasını canlı test edebilirsin.';
+      }
+    }
+
+    // ===================== GRUP & SOS =====================
+    function updateSafetyCoordsUI() {
+      const [lat, lng] = state.tracking.lastCoord;
+      document.getElementById('safetyCoordsText').textContent = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    }
+
+    function openSosModal() {
+      state.sosActive = true;
+      document.getElementById('sosActiveBanner').classList.remove('hidden');
+      updateUserPin();
+
+      const [lat, lng] = state.tracking.lastCoord;
+      const room = document.getElementById('roomCodeInput').value.trim().toUpperCase() || 'YOK';
+      const resort = getSelectedResort().name;
+      const mapsUrl = `https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}`;
+      const msg = `🚨 ACİL YARDIM (SOS) - SnowTrack TR\nBölge: ${resort}\nGrup Odası: ${room}\nKoordinat: ${lat.toFixed(5)}, ${lng.toFixed(5)}\nKonum Linki: ${mapsUrl}`;
+
+      document.getElementById('sosMessagePreview').textContent = msg;
+      document.getElementById('sosModal').classList.remove('hidden');
+      if (state.liveSyncActive) runLiveSyncCycle();
+    }
+
+    function closeSosModal() {
+      document.getElementById('sosModal').classList.add('hidden');
+    }
+
+    function cancelSosState() {
+      state.sosActive = false;
+      document.getElementById('sosActiveBanner').classList.add('hidden');
+      closeSosModal();
+      updateUserPin();
+      if (state.liveSyncActive) runLiveSyncCycle();
+      showToast('SOS modu kapatıldı.');
+    }
+
+    // ===================== CANLI GRUP KONUMU (SUPABASE REST) =====================
+    function initRiderIdentity() {
+      try {
+        let id = localStorage.getItem('snowtrack_rider_id');
+        if (!id) {
+          id = 'rider_' + Math.random().toString(36).slice(2, 10);
+          localStorage.setItem('snowtrack_rider_id', id);
+        }
+        state.riderId = id;
+        const savedName = localStorage.getItem('snowtrack_rider_name') || ('Boarder-' + id.slice(-3).toUpperCase());
+        state.riderName = savedName;
+        const nameInput = document.getElementById('riderNameInput');
+        if (nameInput) nameInput.value = savedName;
+      } catch (e) {
+        state.riderId = 'rider_' + Math.random().toString(36).slice(2, 10);
+        state.riderName = 'Boarder-1';
+      }
+    }
+
+    let sbClient = null;
+    let sbClientConfigKey = '';
+
+    function getSupabaseClient() {
+      const baseUrl = document.getElementById('sbUrlInput').value.trim().replace(/\/+$/, '');
+      const key = document.getElementById('sbKeyInput').value.trim();
+      if (!baseUrl || !key) throw new Error('Supabase URL veya anahtar eksik');
+      if (!window.supabase || !window.supabase.createClient) throw new Error('Supabase SDK yüklenemedi');
+      const cfgKey = baseUrl + '|' + key;
+      if (!sbClient || sbClientConfigKey !== cfgKey) {
+        sbClient = window.supabase.createClient(baseUrl, key, {
+          auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+        });
+        sbClientConfigKey = cfgKey;
+      }
+      return sbClient;
+    }
+
+    async function pushMyLocationToSupabase() {
+      const client = getSupabaseClient();
+      const roomCode = (document.getElementById('roomCodeInput').value.trim() || 'ERCIYES-2026').toUpperCase();
+      const riderName = (document.getElementById('riderNameInput').value.trim() || state.riderName || 'Snowboarder');
+      const [lat, lng] = state.tracking.lastCoord || getSelectedResort().coords;
+
+      const payload = {
+        room_code: roomCode,
+        rider_id: state.riderId,
+        rider_name: riderName,
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+        speed_kmh: Number((state.tracking.currentSpeedKmh || 0).toFixed(1)),
+        sos_active: Boolean(state.sosActive),
+        updated_at: new Date().toISOString()
+      };
+
+      const { error } = await client
+        .from('live_locations')
+        .upsert(payload, { onConflict: 'room_code,rider_id' });
+      if (error) throw new Error(`${error.code || 'Hata'}: ${error.message}`);
+    }
+
+    async function fetchRoomMembersFromSupabase() {
+      const client = getSupabaseClient();
+      const roomCode = (document.getElementById('roomCodeInput').value.trim() || 'ERCIYES-2026').toUpperCase();
+      const { data, error } = await client
+        .from('live_locations')
+        .select('*')
+        .eq('room_code', roomCode)
+        .order('updated_at', { ascending: false });
+      if (error) throw new Error(`${error.code || 'Hata'}: ${error.message}`);
+      state.groupMembers = Array.isArray(data) ? data : [];
+      renderGroupMembers();
+      renderGroupMarkersOnMap();
+    }
+
+    function formatAgo(isoStr) {
+      if (!isoStr) return 'az önce';
+      const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000));
+      if (diffSec < 15) return 'şimdi';
+      if (diffSec < 60) return `${diffSec} sn önce`;
+      const min = Math.floor(diffSec / 60);
+      if (min < 60) return `${min} dk önce`;
+      return `${Math.floor(min / 60)} sa önce`;
+    }
+
+    function renderGroupMembers() {
+      const list = document.getElementById('roomMembersList');
+      const countEl = document.getElementById('roomMemberCount');
+      countEl.textContent = `(${state.groupMembers.length})`;
+
+      if (!state.groupMembers.length) {
+        list.innerHTML = `<p class="text-xs text-slate-400 bg-slate-950/50 border border-slate-800/80 rounded-xl p-3 text-center">Bu odada henüz aktif kayakçı görünmüyor.</p>`;
+        return;
+      }
+
+      list.innerHTML = state.groupMembers.map(m => {
+        const isMe = m.rider_id === state.riderId;
+        const sosBadge = m.sos_active
+          ? `<span class="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-extrabold animate-pulse">SOS</span>`
+          : '';
+        return `
+          <div class="bg-slate-950/80 border ${m.sos_active ? 'border-rose-500/70' : 'border-slate-800'} rounded-xl p-3 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full ${m.sos_active ? 'bg-rose-500' : (isMe ? 'bg-emerald-400' : 'bg-violet-400')} shrink-0"></span>
+                <span class="text-xs font-bold text-white truncate">${m.rider_name}${isMe ? ' (Sen)' : ''}</span>
+                ${sosBadge}
+              </div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${Number(m.speed_kmh || 0).toFixed(1)} km/s · ${formatAgo(m.updated_at)}</div>
+            </div>
+            <button data-lat="${m.lat}" data-lng="${m.lng}" data-name="${m.rider_name}" type="button" class="focus-member-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold border border-slate-700 shrink-0 transition">
+              Haritada Gör
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      list.querySelectorAll('.focus-member-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const lat = parseFloat(btn.dataset.lat);
+          const lng = parseFloat(btn.dataset.lng);
+          switchTab('map');
+          if (map && !isNaN(lat) && !isNaN(lng)) {
+            setTimeout(() => map.flyTo([lat, lng], 15, { duration: 0.7 }), 120);
+            showToast(`${btn.dataset.name} konumuna odaklanıldı.`);
+          }
+        });
+      });
+    }
+
+    function renderGroupMarkersOnMap() {
+      if (!groupMarkersLayer) return;
+      groupMarkersLayer.clearLayers();
+      state.groupMembers.forEach(m => {
+        if (m.rider_id === state.riderId) return;
+        const lat = Number(m.lat);
+        const lng = Number(m.lng);
+        if (isNaN(lat) || isNaN(lng)) return;
+        L.circleMarker([lat, lng], {
+          radius: m.sos_active ? 9 : 7,
+          fillColor: m.sos_active ? '#e11d48' : '#a855f7',
+          color: '#ffffff',
+          weight: 2.5,
+          fillOpacity: 0.95
+        })
+          .bindTooltip(`${m.sos_active ? '🚨 SOS: ' : ''}${m.rider_name} (${Number(m.speed_kmh || 0).toFixed(0)} km/s)`, {
+            permanent: true,
+            direction: 'top',
+            offset: [0, -8]
+          })
+          .addTo(groupMarkersLayer);
+      });
+    }
+
+    async function runLiveSyncCycle() {
+      const badge = document.getElementById('liveRoomBadge');
+      const timeEl = document.getElementById('lastSyncTimeText');
+      try {
+        if (state.sharingEnabled) {
+          await pushMyLocationToSupabase();
+        }
+        await fetchRoomMembersFromSupabase();
+        badge.textContent = 'Canlı Bağlı';
+        badge.className = 'px-2.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10px] font-bold border border-emerald-500/30 shrink-0';
+        timeEl.textContent = 'Son güncelleme: ' + new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      } catch (err) {
+        badge.textContent = 'Bağlantı Hatası';
+        badge.className = 'px-2.5 py-0.5 rounded-md bg-rose-500/15 text-rose-300 text-[10px] font-bold border border-rose-500/30 shrink-0';
+        timeEl.textContent = (err && err.message) ? err.message : 'Sunucu yanıt vermedi';
+      }
+    }
+
+    function startLiveSync() {
+      state.liveSyncActive = true;
+      const btn = document.getElementById('toggleLiveSyncBtn');
+      const label = document.getElementById('liveSyncBtnLabel');
+      btn.className = 'w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-rose-900/30 transition';
+      label.textContent = 'Canlı Paylaşımı Durdur';
+
+      if (navigator.geolocation) {
+        if (liveGeoWatchId !== null) navigator.geolocation.clearWatch(liveGeoWatchId);
+        liveGeoWatchId = navigator.geolocation.watchPosition(
+          pos => {
+            state.tracking.lastCoord = [pos.coords.latitude, pos.coords.longitude];
+            if (!state.tracking.active && pos.coords.speed !== null && pos.coords.speed >= 0) {
+              state.tracking.currentSpeedKmh = pos.coords.speed * 3.6;
+            }
+            updateUserPin();
+            updateSafetyCoordsUI();
+          },
+          () => {
+            showToast('Ön izlemede cihaz GPS erişimi kısıtlı; seçili merkez konumu kullanılıyor.');
+          },
+          { enableHighAccuracy: true, maximumAge: 3000, timeout: 8000 }
+        );
+      }
+
+      runLiveSyncCycle();
+      clearInterval(liveSyncInterval);
+      liveSyncInterval = setInterval(() => {
+        if (state.liveSyncActive) runLiveSyncCycle();
+      }, 5000);
+      showToast('Canlı konum odasına bağlanıldı (5 sn senkronizasyon).');
+    }
+
+    function stopLiveSync() {
+      state.liveSyncActive = false;
+      clearInterval(liveSyncInterval);
+      if (liveGeoWatchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(liveGeoWatchId);
+        liveGeoWatchId = null;
+      }
+      const btn = document.getElementById('toggleLiveSyncBtn');
+      const label = document.getElementById('liveSyncBtnLabel');
+      const badge = document.getElementById('liveRoomBadge');
+      btn.className = 'w-full py-3 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-sky-900/30 transition';
+      label.textContent = 'Canlı Konum Paylaşımını Başlat';
+      badge.textContent = 'Bağlı Değil';
+      badge.className = 'px-2.5 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[10px] font-bold border border-slate-700 shrink-0';
+      if (groupMarkersLayer) groupMarkersLayer.clearLayers();
+      showToast('Canlı konum paylaşımı durduruldu.');
+    }
+
+    // ===================== SEKME GEÇİŞİ =====================
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      ['map', 'ride', 'safety'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tabName);
+      });
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isCurrent = btn.dataset.tab === tabName;
+        btn.className = isCurrent
+          ? 'nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-sky-400 bg-sky-500/10 transition'
+          : 'nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 hover:text-slate-200 transition';
+      });
+
+      if (tabName === 'map' && map) {
+        setTimeout(() => map.invalidateSize(), 60);
+      }
+    }
+
+    // ===================== OLAY DİNLEYİCİLERİ =====================
+    function bindEvents() {
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      document.querySelectorAll('.diff-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.difficultyFilter = btn.dataset.diff;
+          renderDifficultyFilters();
+          renderPistes();
+        });
+      });
+
+      document.getElementById('pisteSearchInput').addEventListener('input', (e) => {
+        state.pisteSearch = e.target.value;
+        renderPistes();
+      });
+
+      document.getElementById('layerTopoBtn').addEventListener('click', () => {
+        if (state.mapLayer === 'topo') return;
+        state.mapLayer = 'topo';
+        map.removeLayer(satTileLayer);
+        topoTileLayer.addTo(map);
+        document.getElementById('layerTopoBtn').className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition';
+        document.getElementById('layerSatBtn').className = 'px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
+      });
+
+      document.getElementById('layerSatBtn').addEventListener('click', () => {
+        if (state.mapLayer === 'satellite') return;
+        state.mapLayer = 'satellite';
+        map.removeLayer(topoTileLayer);
+        satTileLayer.addTo(map);
+        document.getElementById('layerSatBtn').className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition';
+        document.getElementById('layerTopoBtn').className = 'px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
+      });
+
+      document.getElementById('centerMeBtn').addEventListener('click', () => {
+        if (navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            pos => {
+              state.tracking.lastCoord = [pos.coords.latitude, pos.coords.longitude];
+              map.flyTo(state.tracking.lastCoord, 14);
+              updateUserPin();
+              updateSafetyCoordsUI();
+              showToast('Mevcut konumuna odaklanıldı.');
+            },
+            () => {
+              map.flyTo(state.tracking.lastCoord, 13);
+              showToast('GPS izni yok; seçili merkeze odaklanıldı.');
+            }
+          );
+        } else {
+          map.flyTo(state.tracking.lastCoord, 13);
+        }
+      });
+
+      document.getElementById('toggleLiftsBtn').addEventListener('click', () => {
+        state.showLifts = !state.showLifts;
+        const btn = document.getElementById('toggleLiftsBtn');
+        btn.textContent = state.showLifts ? 'Liftler: Açık' : 'Liftler: Gizli';
+        btn.className = state.showLifts
+          ? 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition'
+          : 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-700 transition';
+        if (osmLiftLayerGroup && map) {
+          if (state.showLifts) map.addLayer(osmLiftLayerGroup);
+          else map.removeLayer(osmLiftLayerGroup);
+        }
+      });
+
+      document.getElementById('reloadOsmBtn').addEventListener('click', () => {
+        loadOsmPistesForResort(getSelectedResort(), true);
+        showToast('OpenStreetMap pist çizgileri yenileniyor...');
+      });
+
+      document.getElementById('downloadGeoJsonBtn').addEventListener('click', () => {
+        const resort = getSelectedResort();
+        const data = osmGeoJsonCache[resort.id];
+        if (!data || !data.features.length) {
+          showToast('Önce OSM pist çizgilerinin yüklenmesini bekleyin.');
+          return;
+        }
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/geo+json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${resort.id}_osm_pistler.geojson`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast(`${resort.id}_osm_pistler.geojson indirildi!`);
+      });
+
+      document.getElementById('modeGpsBtn').addEventListener('click', () => setTrackingMode('gps'));
+      document.getElementById('modeSimBtn').addEventListener('click', () => setTrackingMode('sim'));
+      document.getElementById('startRideBtn').addEventListener('click', startTracking);
+      document.getElementById('pauseRideBtn').addEventListener('click', pauseTracking);
+      document.getElementById('stopRideBtn').addEventListener('click', stopAndSaveTracking);
+
+      document.getElementById('clearHistoryBtn').addEventListener('click', () => {
+        state.savedRuns = [];
+        persistSavedRuns();
+        renderRunHistory();
+        showToast('Sürüş geçmişi temizlendi.');
+      });
+
+      document.getElementById('quickSosBtn').addEventListener('click', openSosModal);
+      document.getElementById('mainSosBtn').addEventListener('click', openSosModal);
+      document.getElementById('closeSosModalBtn').addEventListener('click', closeSosModal);
+      document.getElementById('cancelSosBannerBtn').addEventListener('click', cancelSosState);
+
+      document.getElementById('copySosMsgBtn').addEventListener('click', () => {
+        const msg = document.getElementById('sosMessagePreview').textContent;
+        copyText(msg, 'SOS konum mesajı kopyalandı!');
+      });
+
+      document.getElementById('newRoomBtn').addEventListener('click', () => {
+        const prefix = getSelectedResort().id.slice(0, 4).toUpperCase();
+        const code = `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`;
+        document.getElementById('roomCodeInput').value = code;
+        showToast(`Yeni grup kodu: ${code}`);
+      });
+
+      document.getElementById('riderNameInput').addEventListener('input', (e) => {
+        state.riderName = e.target.value.trim() || 'Snowboarder';
+        try { localStorage.setItem('snowtrack_rider_name', state.riderName); } catch (err) {}
+      });
+
+      document.getElementById('toggleLiveSyncBtn').addEventListener('click', () => {
+        if (state.liveSyncActive) stopLiveSync();
+        else startLiveSync();
+      });
+
+      document.getElementById('copyRoomBtn').addEventListener('click', () => {
+        const code = document.getElementById('roomCodeInput').value.trim().toUpperCase();
+        copyText(code, `Oda kodu kopyalandı: ${code}`);
+      });
+
+      document.getElementById('shareToggleBtn').addEventListener('click', () => {
+        state.sharingEnabled = !state.sharingEnabled;
+        const btn = document.getElementById('shareToggleBtn');
+        const knob = document.getElementById('shareToggleKnob');
+        btn.setAttribute('aria-checked', String(state.sharingEnabled));
+        btn.className = `relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${state.sharingEnabled ? 'bg-emerald-500' : 'bg-slate-700'}`;
+        knob.className = `inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${state.sharingEnabled ? 'translate-x-6' : 'translate-x-1'}`;
+        updateUserPin();
+        showToast(state.sharingEnabled ? 'Konum pini haritada açık.' : 'Konum pini gizlendi.');
+      });
+    }
+
+    // ===================== BAŞLATMA =====================
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) lucide.createIcons();
+      initRiderIdentity();
+      loadSavedRuns();
+      renderResortSelector();
+      renderResortSummary();
+      renderDifficultyFilters();
+      renderPistes();
+      renderRunHistory();
+      initMap();
+      initChart();
+      updateTrackingUI();
+      bindEvents();
+    });
+  </script>
+</body>
+</html>
