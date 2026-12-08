@@ -1382,7 +1382,11 @@
 
       document.getElementById('sosMessagePreview').textContent = msg;
       document.getElementById('sosModal').classList.remove('hidden');
-      if (state.liveSyncActive) runLiveSyncCycle();
+      if (state.liveSyncActive) {
+        runLiveSyncCycle();
+      } else {
+        startLiveSync(true);
+      }
     }
 
     function closeSosModal() {
@@ -1411,6 +1415,9 @@
         state.riderName = savedName;
         const nameInput = document.getElementById('riderNameInput');
         if (nameInput) nameInput.value = savedName;
+        const savedRoom = localStorage.getItem('snowtrack_room_code');
+        const roomInput = document.getElementById('roomCodeInput');
+        if (savedRoom && roomInput) roomInput.value = savedRoom;
       } catch (e) {
         state.riderId = 'rider_' + Math.random().toString(36).slice(2, 10);
         state.riderName = 'Boarder-1';
@@ -1614,8 +1621,9 @@
       }
     }
 
-    function startLiveSync() {
+    function startLiveSync(silent) {
       state.liveSyncActive = true;
+      try { localStorage.setItem('snowtrack_live_sync_active', 'true'); } catch (e) {}
       const btn = document.getElementById('toggleLiveSyncBtn');
       const label = document.getElementById('liveSyncBtnLabel');
       btn.className = 'w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-rose-900/30 transition';
@@ -1644,11 +1652,12 @@
       liveSyncInterval = setInterval(() => {
         if (state.liveSyncActive) runLiveSyncCycle();
       }, 5000);
-      showToast('Canlı konum odasına bağlanıldı (5 sn senkronizasyon).');
+      if (!silent) showToast('Canlı konum odasına bağlanıldı (5 sn senkronizasyon).');
     }
 
     function stopLiveSync() {
       state.liveSyncActive = false;
+      try { localStorage.setItem('snowtrack_live_sync_active', 'false'); } catch (e) {}
       clearInterval(liveSyncInterval);
       if (liveGeoWatchId !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(liveGeoWatchId);
@@ -1814,10 +1823,16 @@
         copyText(msg, 'SOS konum mesajı kopyalandı!');
       });
 
+      document.getElementById('roomCodeInput').addEventListener('input', (e) => {
+        const val = e.target.value.trim().toUpperCase();
+        try { localStorage.setItem('snowtrack_room_code', val); } catch (err) {}
+      });
+
       document.getElementById('newRoomBtn').addEventListener('click', () => {
         const prefix = getSelectedResort().id.slice(0, 4).toUpperCase();
         const code = `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`;
         document.getElementById('roomCodeInput').value = code;
+        try { localStorage.setItem('snowtrack_room_code', code); } catch (err) {}
         showToast(`Yeni grup kodu: ${code}`);
       });
 
@@ -1862,6 +1877,11 @@
       initChart();
       updateTrackingUI();
       bindEvents();
+      try {
+        if (localStorage.getItem('snowtrack_live_sync_active') === 'true') {
+          startLiveSync(true);
+        }
+      } catch (e) {}
     });
   </script>
 </body>
