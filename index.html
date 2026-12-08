@@ -66,7 +66,7 @@
     </div>
   </header>
 
-  <!-- SOS Aktif Uyarı Bandı -->
+  <!-- SOS Aktif Uyarı Bandı (Kendi SOS) -->
   <div id="sosActiveBanner" class="hidden bg-rose-600 text-white">
     <div class="max-w-2xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
       <div class="flex items-center gap-2 text-xs sm:text-sm font-semibold">
@@ -75,6 +75,22 @@
       </div>
       <button id="cancelSosBannerBtn" type="button" class="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-bold shrink-0">
         Kapat
+      </button>
+    </div>
+  </div>
+
+  <!-- Arkadaş SOS Acil Durum Uyarı Bandı -->
+  <div id="friendSosBanner" class="hidden bg-gradient-to-r from-rose-700 via-red-600 to-rose-700 text-white border-b border-rose-400/50 shadow-lg">
+    <div class="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="w-2.5 h-2.5 rounded-full bg-white animate-ping shrink-0"></span>
+        <div class="min-w-0">
+          <div id="friendSosTitle" class="text-xs sm:text-sm font-extrabold truncate">ARKADAŞINIZ SOS GÖNDERDİ!</div>
+          <div id="friendSosSub" class="text-[11px] text-rose-100 truncate">Konum bilgisi alınıyor...</div>
+        </div>
+      </div>
+      <button id="friendSosFocusBtn" type="button" class="px-3 py-1.5 rounded-xl bg-white text-rose-700 hover:bg-rose-50 active:scale-95 text-xs font-extrabold shrink-0 shadow transition">
+        Haritada Gör
       </button>
     </div>
   </div>
@@ -1442,6 +1458,38 @@
       if (error) throw new Error(`${error.code || 'Hata'}: ${error.message}`);
     }
 
+    const alertedFriendSosIds = new Set();
+    let activeFriendSosTarget = null;
+
+    function updateFriendSosBanner() {
+      const banner = document.getElementById('friendSosBanner');
+      const titleEl = document.getElementById('friendSosTitle');
+      const subEl = document.getElementById('friendSosSub');
+
+      const sosFriends = state.groupMembers.filter(m => m.rider_id !== state.riderId && m.sos_active);
+      if (!sosFriends.length) {
+        banner.classList.add('hidden');
+        activeFriendSosTarget = null;
+        alertedFriendSosIds.clear();
+        return;
+      }
+
+      const first = sosFriends[0];
+      activeFriendSosTarget = first;
+      const othersText = sosFriends.length > 1 ? ` (+${sosFriends.length - 1} kişi)` : '';
+      titleEl.textContent = `🚨 SOS: ${first.rider_name}${othersText} ACİL YARDIM İSTİYOR!`;
+      subEl.textContent = `${Number(first.lat).toFixed(4)}, ${Number(first.lng).toFixed(4)} · ${formatAgo(first.updated_at)}`;
+      banner.classList.remove('hidden');
+
+      if (!alertedFriendSosIds.has(first.rider_id)) {
+        alertedFriendSosIds.add(first.rider_id);
+        try {
+          if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 400]);
+        } catch (e) {}
+        showToast(`🚨 ${first.rider_name} SOS sinyali gönderdi!`);
+      }
+    }
+
     async function fetchRoomMembersFromSupabase() {
       const client = getSupabaseClient();
       const roomCode = (document.getElementById('roomCodeInput').value.trim() || 'ERCIYES-2026').toUpperCase();
@@ -1451,9 +1499,22 @@
         .eq('room_code', roomCode)
         .order('updated_at', { ascending: false });
       if (error) throw new Error(`${error.code || 'Hata'}: ${error.message}`);
-      state.groupMembers = Array.isArray(data) ? data : [];
+
+      const now = Date.now();
+      const ACTIVE_WINDOW_MS = 15 * 60 * 1000;   // Normal kullanıcılar: 15 dk
+      const SOS_WINDOW_MS = 120 * 60 * 1000;     // Aktif SOS: güvenlik için 2 saat görünür kalır
+
+      const rows = Array.isArray(data) ? data : [];
+      state.groupMembers = rows.filter(m => {
+        if (!m.updated_at) return false;
+        const ageMs = now - new Date(m.updated_at).getTime();
+        const maxAge = m.sos_active ? SOS_WINDOW_MS : ACTIVE_WINDOW_MS;
+        return ageMs <= maxAge;
+      });
+
       renderGroupMembers();
       renderGroupMarkersOnMap();
+      updateFriendSosBanner();
     }
 
     function formatAgo(isoStr) {
@@ -1601,6 +1662,8 @@
       badge.textContent = 'Bağlı Değil';
       badge.className = 'px-2.5 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[10px] font-bold border border-slate-700 shrink-0';
       if (groupMarkersLayer) groupMarkersLayer.clearLayers();
+      state.groupMembers = [];
+      updateFriendSosBanner();
       showToast('Canlı konum paylaşımı durduruldu.');
     }
 
@@ -1734,6 +1797,17 @@
       document.getElementById('mainSosBtn').addEventListener('click', openSosModal);
       document.getElementById('closeSosModalBtn').addEventListener('click', closeSosModal);
       document.getElementById('cancelSosBannerBtn').addEventListener('click', cancelSosState);
+
+      document.getElementById('friendSosFocusBtn').addEventListener('click', () => {
+        if (!activeFriendSosTarget) return;
+        const lat = Number(activeFriendSosTarget.lat);
+        const lng = Number(activeFriendSosTarget.lng);
+        switchTab('map');
+        if (map && !isNaN(lat) && !isNaN(lng)) {
+          setTimeout(() => map.flyTo([lat, lng], 16, { duration: 0.7 }), 120);
+          showToast(`🚨 ${activeFriendSosTarget.rider_name} SOS konumuna odaklanıldı.`);
+        }
+      });
 
       document.getElementById('copySosMsgBtn').addEventListener('click', () => {
         const msg = document.getElementById('sosMessagePreview').textContent;
