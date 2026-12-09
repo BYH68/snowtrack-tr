@@ -694,6 +694,8 @@
         paused: false,
         mode: 'gps', // 'gps' | 'sim'
         elapsedSec: 0,
+        accumulatedMs: 0,
+        segmentStartMs: null,
         distanceKm: 0,
         currentSpeedKmh: 0,
         maxSpeedKmh: 0,
@@ -754,6 +756,7 @@
               return;
             }
             if (!location) return;
+            if (typeof location.accuracy === 'number' && location.accuracy > 50) return;
             const lat = location.latitude;
             const lng = location.longitude;
             const speedMs = (typeof location.speed === 'number' && location.speed >= 0) ? location.speed : 0;
@@ -1578,9 +1581,18 @@
       document.getElementById('headerStatus').textContent = `${getSelectedResort().name.replace(' Kayak Merkezi', '')} · ${text}`;
     }
 
+    function syncElapsedSecFromClock() {
+      const t = state.tracking;
+      if (t.active && !t.paused && t.segmentStartMs !== null) {
+        t.elapsedSec = Math.max(0, Math.floor((t.accumulatedMs + (Date.now() - t.segmentStartMs)) / 1000));
+      }
+      return t.elapsedSec;
+    }
+
     function recordPoint(lat, lng, speedMs) {
       const t = state.tracking;
       if (!t.active || t.paused) return;
+      syncElapsedSecFromClock();
 
       if (t.pathCoords.length > 0) {
         const prev = t.pathCoords[t.pathCoords.length - 1];
@@ -1616,6 +1628,8 @@
         t.active = true;
         t.paused = false;
         t.elapsedSec = 0;
+        t.accumulatedMs = 0;
+        t.segmentStartMs = Date.now();
         t.distanceKm = 0;
         t.currentSpeedKmh = 0;
         t.maxSpeedKmh = 0;
@@ -1625,12 +1639,13 @@
         if (trackPolyline) trackPolyline.setLatLngs([]);
       } else {
         t.paused = false;
+        t.segmentStartMs = Date.now();
       }
 
       clearInterval(timerInterval);
       timerInterval = setInterval(() => {
         if (state.tracking.active && !state.tracking.paused) {
-          state.tracking.elapsedSec += 1;
+          syncElapsedSecFromClock();
           updateTrackingUI();
         }
       }, 1000);
@@ -1693,8 +1708,14 @@
     }
 
     function pauseTracking() {
-      state.tracking.paused = true;
-      state.tracking.currentSpeedKmh = 0;
+      const t = state.tracking;
+      if (t.segmentStartMs !== null) {
+        t.accumulatedMs += (Date.now() - t.segmentStartMs);
+        t.segmentStartMs = null;
+      }
+      t.elapsedSec = Math.floor(t.accumulatedMs / 1000);
+      t.paused = true;
+      t.currentSpeedKmh = 0;
       updateTrackingUI();
       showToast('Kayış duraklatıldı.');
     }
@@ -1708,6 +1729,8 @@
       }
 
       const t = state.tracking;
+      syncElapsedSecFromClock();
+      t.segmentStartMs = null;
       if (t.elapsedSec >= 3) {
         const run = {
           id: Date.now(),
