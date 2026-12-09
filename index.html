@@ -702,7 +702,8 @@
         speedHistory: [],
         timeLabels: [],
         pathCoords: [],
-        lastCoord: [38.5408, 35.5278]
+        lastCoord: null,
+        hasRealGpsFix: false
       },
       savedRuns: []
     };
@@ -762,6 +763,7 @@
             const speedMs = (typeof location.speed === 'number' && location.speed >= 0) ? location.speed : 0;
 
             state.tracking.lastCoord = [lat, lng];
+            state.tracking.hasRealGpsFix = true;
             if (state.tracking.active && !state.tracking.paused && state.tracking.mode === 'gps') {
               recordPoint(lat, lng, speedMs);
             } else {
@@ -934,10 +936,7 @@
         fillOpacity: 0.95
       }).addTo(map).bindPopup(`<b>${resort.name}</b><br>${resort.altitude} · ${resort.totalLength}`);
 
-      if (!state.tracking.active) {
-        state.tracking.lastCoord = [...resort.coords];
-        updateSafetyCoordsUI();
-      }
+      updateSafetyCoordsUI();
       updateUserPin();
       loadOsmPistesForResort(resort, false);
     }
@@ -1307,7 +1306,8 @@
         map.removeLayer(userMarker);
         userMarker = null;
       }
-      if (state.sharingEnabled && state.tracking.lastCoord) {
+      const shouldShowMe = state.sharingEnabled && state.tracking.lastCoord && (state.liveSyncActive || state.tracking.active);
+      if (shouldShowMe) {
         const nameInput = document.getElementById('riderNameInput');
         const myName = (nameInput && nameInput.value.trim()) || state.riderName || 'Sen';
         const tagClass = state.sosActive ? 'rider-name-tag sos' : 'rider-name-tag me';
@@ -1607,6 +1607,7 @@
       if (speedKmh > t.maxSpeedKmh) t.maxSpeedKmh = speedKmh;
 
       t.lastCoord = [lat, lng];
+      t.hasRealGpsFix = true;
       t.pathCoords.push([lat, lng]);
       if (trackPolyline) trackPolyline.setLatLngs(t.pathCoords);
       updateUserPin();
@@ -1802,8 +1803,15 @@
 
     // ===================== GRUP & SOS =====================
     function updateSafetyCoordsUI() {
+      const el = document.getElementById('safetyCoordsText');
+      if (!el) return;
+      if (state.tracking.lastCoord) {
+        if (!state.tracking.hasRealGpsFix || !state.tracking.lastCoord) return;
       const [lat, lng] = state.tracking.lastCoord;
-      document.getElementById('safetyCoordsText').textContent = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+        el.textContent = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+      } else {
+        el.textContent = 'GPS bekleniyor...';
+      }
     }
 
     function openSosModal() {
@@ -1949,11 +1957,21 @@
       const SOS_WINDOW_MS = 120 * 60 * 1000;     // Aktif SOS: güvenlik için 2 saat görünür kalır
 
       const rows = Array.isArray(data) ? data : [];
-      state.groupMembers = rows.filter(m => {
+      const freshRows = rows.filter(m => {
         if (!m.updated_at) return false;
         const ageMs = now - new Date(m.updated_at).getTime();
         const maxAge = m.sos_active ? SOS_WINDOW_MS : ACTIVE_WINDOW_MS;
         return ageMs <= maxAge;
+      });
+
+      // Aynı isimle eski oturumdan kalan çift kayıtları temizle (en güncel olanı tut)
+      const seenNames = new Set();
+      state.groupMembers = freshRows.filter(m => {
+        const normName = String(m.rider_name || '').trim().toLocaleLowerCase('tr-TR');
+        if (!normName) return true;
+        if (seenNames.has(normName)) return false;
+        seenNames.add(normName);
+        return true;
       });
 
       renderGroupMembers();
@@ -2019,8 +2037,10 @@
     function renderGroupMarkersOnMap() {
       if (!groupMarkersLayer) return;
       groupMarkersLayer.clearLayers();
+      const myNormName = String((document.getElementById('riderNameInput') && document.getElementById('riderNameInput').value.trim()) || state.riderName || '').toLocaleLowerCase('tr-TR');
       state.groupMembers.forEach(m => {
         if (m.rider_id === state.riderId) return;
+        if (myNormName && String(m.rider_name || '').trim().toLocaleLowerCase('tr-TR') === myNormName) return;
         const lat = Number(m.lat);
         const lng = Number(m.lng);
         if (isNaN(lat) || isNaN(lng)) return;
@@ -2084,6 +2104,7 @@
         liveGeoWatchId = navigator.geolocation.watchPosition(
           pos => {
             state.tracking.lastCoord = [pos.coords.latitude, pos.coords.longitude];
+            state.tracking.hasRealGpsFix = true;
             if (!state.tracking.active && pos.coords.speed !== null && pos.coords.speed >= 0) {
               state.tracking.currentSpeedKmh = pos.coords.speed * 3.6;
             }
@@ -2123,6 +2144,7 @@
       badge.className = 'px-2.5 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[10px] font-bold border border-slate-700 shrink-0';
       if (groupMarkersLayer) groupMarkersLayer.clearLayers();
       state.groupMembers = [];
+      updateUserPin();
       updateFriendSosBanner();
       showToast('Canlı konum paylaşımı durduruldu.');
     }
@@ -2226,18 +2248,19 @@
           navigator.geolocation.getCurrentPosition(
             pos => {
               state.tracking.lastCoord = [pos.coords.latitude, pos.coords.longitude];
+            state.tracking.hasRealGpsFix = true;
               map.flyTo(state.tracking.lastCoord, 14);
               updateUserPin();
               updateSafetyCoordsUI();
               showToast('Mevcut konumuna odaklanıldı.');
             },
             () => {
-              map.flyTo(state.tracking.lastCoord, 13);
+              map.flyTo(state.tracking.lastCoord || getSelectedResort().coords, 13);
               showToast('GPS izni yok; seçili merkeze odaklanıldı.');
             }
           );
         } else {
-          map.flyTo(state.tracking.lastCoord, 13);
+          map.flyTo(state.tracking.lastCoord || getSelectedResort().coords, 13);
         }
       });
 
