@@ -290,7 +290,13 @@
       <!-- Büyük Hız Göstergesi & Metrikler -->
       <div class="bg-gradient-to-b from-slate-900 to-slate-900/70 border border-slate-800 rounded-3xl p-5 text-center space-y-5">
         <div>
-          <div class="text-xs uppercase tracking-widest text-slate-400 font-semibold">Anlık Hız</div>
+          <div class="flex items-center justify-center gap-2">
+            <div class="text-xs uppercase tracking-widest text-slate-400 font-semibold">Anlık Hız</div>
+            <span id="livePhaseBadge" class="hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border border-slate-700 bg-slate-800/90 text-slate-300">
+              <span id="livePhaseDot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+              <span id="livePhaseText">Bekleme</span>
+            </span>
+          </div>
           <div class="flex items-baseline justify-center gap-1.5 mt-1">
             <span id="metricSpeed" class="text-6xl font-extrabold tracking-tight text-white tabular-nums">0.0</span>
             <span class="text-base font-semibold text-sky-400">km/s</span>
@@ -339,6 +345,18 @@
         <div class="relative h-44">
           <canvas id="speedChart"></canvas>
         </div>
+      </div>
+
+      <!-- Canlı Pist Turları (Aktif Kayıt Sırasında Otomatik Ayrılan Turlar) -->
+      <div id="liveRunsCard" class="hidden bg-slate-900/90 border border-sky-500/30 rounded-2xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-sky-300">Otomatik Pist Turları</h3>
+          </div>
+          <span id="liveRunsSummary" class="text-[11px] font-semibold text-slate-300">0 Tur</span>
+        </div>
+        <div id="liveRunsList" class="space-y-2"></div>
       </div>
 
       <!-- Kayıtlı Sürüş Geçmişi -->
@@ -697,14 +715,22 @@
         accumulatedMs: 0,
         segmentStartMs: null,
         distanceKm: 0,
+        skiDistanceKm: 0,
         currentSpeedKmh: 0,
         maxSpeedKmh: 0,
         speedHistory: [],
         timeLabels: [],
         pathCoords: [],
         lastCoord: null,
-        hasRealGpsFix: false
+        hasRealGpsFix: false,
+        livePhase: 'idle', // 'idle' | 'run' | 'lift'
+        altWindow: [], // [{ t, alt }]
+        movingStreak: 0,
+        idleSinceMs: null,
+        currentRun: null,
+        completedRuns: []
       },
+      expandedRunIds: {},
       savedRuns: []
     };
 
@@ -716,6 +742,7 @@
     let resortMarker = null;
     let userMarker = null;
     let trackPolyline = null;
+    let selectedRunPolyline = null;
     let osmPisteLayerGroup = null;
     let osmLiftLayerGroup = null;
     const osmGeoJsonCache = {};
@@ -761,11 +788,12 @@
             const lat = location.latitude;
             const lng = location.longitude;
             const speedMs = (typeof location.speed === 'number' && location.speed >= 0) ? location.speed : 0;
+            const altM = (typeof location.altitude === 'number' && Number.isFinite(location.altitude)) ? location.altitude : null;
 
             state.tracking.lastCoord = [lat, lng];
             state.tracking.hasRealGpsFix = true;
             if (state.tracking.active && !state.tracking.paused && state.tracking.mode === 'gps') {
-              recordPoint(lat, lng, speedMs);
+              recordPoint(lat, lng, speedMs, altM);
             } else {
               state.tracking.currentSpeedKmh = speedMs * 3.6;
               updateUserPin();
@@ -916,6 +944,7 @@
       });
       groupMarkersLayer = L.layerGroup().addTo(map);
       trackPolyline = L.polyline([], { color: '#38bdf8', weight: 4, opacity: 0.9 }).addTo(map);
+      selectedRunPolyline = L.polyline([], { color: '#f59e0b', weight: 5, opacity: 0.95 }).addTo(map);
       updateMapResort(resort, false);
     }
 
@@ -1538,6 +1567,237 @@
     }
 
     // ===================== GPS & SİMÜLASYON KAYIT MOTORU =====================
+    function formatClockTime(ms) {
+      return new Date(ms).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function updateLivePhaseUI() {
+      const t = state.tracking;
+      const badge = document.getElementById('livePhaseBadge');
+      const dot = document.getElementById('livePhaseDot');
+      const text = document.getElementById('livePhaseText');
+      if (!badge || !dot || !text) return;
+
+      if (!t.active) {
+        badge.classList.add('hidden');
+        return;
+      }
+      badge.classList.remove('hidden');
+      if (t.paused) {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border border-amber-500/40 bg-amber-500/15 text-amber-300';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400';
+        text.textContent = 'Duraklatıldı';
+      } else if (t.livePhase === 'run') {
+        const runNo = t.currentRun ? t.currentRun.index : (t.completedRuns.length + 1);
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border border-emerald-500/40 bg-emerald-500/15 text-emerald-300';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse';
+        text.textContent = `Pist İnişi · Tur #${runNo}`;
+      } else if (t.livePhase === 'lift') {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border border-indigo-500/40 bg-indigo-500/15 text-indigo-300';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-indigo-400';
+        text.textContent = 'Teleferik / Çıkış';
+      } else {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border border-slate-700 bg-slate-800/90 text-slate-300';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-400';
+        text.textContent = 'Bekleme / Sıra';
+      }
+    }
+
+    function renderLiveRunsPanel() {
+      const card = document.getElementById('liveRunsCard');
+      const list = document.getElementById('liveRunsList');
+      const summary = document.getElementById('liveRunsSummary');
+      if (!card || !list || !summary) return;
+
+      const t = state.tracking;
+      if (!t.active || (!t.completedRuns.length && !t.currentRun)) {
+        card.classList.add('hidden');
+        return;
+      }
+
+      card.classList.remove('hidden');
+      const totalDone = t.completedRuns.length;
+      const skiKm = t.completedRuns.reduce((acc, r) => acc + r.distanceKm, 0) + (t.currentRun ? t.currentRun.distanceKm : 0);
+      summary.textContent = `${totalDone} Tamamlanan Tur · ${skiKm.toFixed(2)} km iniş`;
+
+      const rows = [];
+      if (t.currentRun) {
+        const cr = t.currentRun;
+        const liveDur = Math.max(1, Math.round((Date.now() - cr.startTimeMs) / 1000));
+        const liveAvg = liveDur > 0 ? Math.min(cr.maxSpeedKmh, cr.distanceKm / (liveDur / 3600)) : 0;
+        const dropText = cr.dropM >= 5 ? ` · -${Math.round(cr.dropM)} m` : '';
+        rows.push(`
+          <div class="bg-emerald-950/40 border border-emerald-500/40 rounded-xl p-2.5 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-emerald-300">Tur #${cr.index} <span class="text-[10px] font-semibold text-emerald-400/80">· Devam Ediyor</span></div>
+              <div class="text-[11px] text-slate-300 mt-0.5">${formatDuration(liveDur)} · ${cr.distanceKm.toFixed(2)} km · Ort ${liveAvg.toFixed(1)} km/s${dropText}</div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-sm font-extrabold text-amber-400">${cr.maxSpeedKmh.toFixed(1)}</div>
+              <div class="text-[10px] text-slate-400">Maks km/s</div>
+            </div>
+          </div>
+        `);
+      }
+
+      [...t.completedRuns].reverse().forEach(r => {
+        const dropText = r.dropM >= 5 ? ` · -${Math.round(r.dropM)} m` : '';
+        rows.push(`
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-white">Tur #${r.index} <span class="text-[10px] font-medium text-slate-400">· ${r.startLabel} – ${r.endLabel}</span></div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${r.duration} · ${r.distanceKm.toFixed(2)} km · Ort ${r.avgSpeedKmh.toFixed(1)} km/s${dropText}</div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-sm font-extrabold text-amber-400">${r.maxSpeedKmh.toFixed(1)}</div>
+              <div class="text-[10px] text-slate-500">Maks km/s</div>
+            </div>
+          </div>
+        `);
+      });
+
+      list.innerHTML = rows.join('');
+    }
+
+    function finalizeCurrentRun(endMsOverride) {
+      const t = state.tracking;
+      const cr = t.currentRun;
+      if (!cr) return;
+      t.currentRun = null;
+
+      const endMs = Math.max(cr.startTimeMs + 1000, endMsOverride || Date.now());
+      const durationSec = Math.max(1, Math.round((endMs - cr.startTimeMs) / 1000));
+      const isSim = t.mode === 'sim';
+      const minDistKm = isSim ? 0.05 : 0.12;
+      const valid = cr.distanceKm >= minDistKm || (durationSec >= (isSim ? 8 : 20) && cr.maxSpeedKmh >= 14);
+      if (!valid) return;
+
+      const rawAvg = durationSec > 0 ? (cr.distanceKm / (durationSec / 3600)) : 0;
+      const avgSpeedKmh = Math.min(cr.maxSpeedKmh, rawAvg);
+
+      // Harita önizlemesi için en fazla 50 nokta sakla (localStorage dostu)
+      let compactPts = cr.points;
+      if (compactPts.length > 50) {
+        const stride = compactPts.length / 50;
+        compactPts = [];
+        for (let i = 0; i < 50; i++) {
+          compactPts.push(cr.points[Math.min(cr.points.length - 1, Math.floor(i * stride))]);
+        }
+      }
+
+      t.completedRuns.push({
+        index: cr.index,
+        startLabel: formatClockTime(cr.startTimeMs),
+        endLabel: formatClockTime(endMs),
+        durationSec,
+        duration: formatDuration(durationSec),
+        distanceKm: Number(cr.distanceKm.toFixed(2)),
+        maxSpeedKmh: Number(cr.maxSpeedKmh.toFixed(1)),
+        avgSpeedKmh: Number(avgSpeedKmh.toFixed(1)),
+        dropM: Math.max(0, Math.round(cr.dropM || 0)),
+        points: compactPts.map(p => [Number(p[0].toFixed(5)), Number(p[1].toFixed(5))])
+      });
+      t.skiDistanceKm = t.completedRuns.reduce((acc, r) => acc + r.distanceKm, 0);
+      showToast(`Pist Turu #${cr.index} tamamlandı (${cr.distanceKm.toFixed(2)} km · Maks ${cr.maxSpeedKmh.toFixed(1)} km/s)`);
+    }
+
+    function updateAutoRunSegmentation(lat, lng, speedKmh, segKm, altM, nowMs) {
+      const t = state.tracking;
+      const isSim = t.mode === 'sim';
+
+      // Son 15 saniyelik irtifa penceresini tut (teleferik çıkışı vs pist inişi ayrımı)
+      let altDelta = null;
+      if (typeof altM === 'number' && Number.isFinite(altM)) {
+        t.altWindow.push({ t: nowMs, alt: altM });
+        const windowMs = isSim ? 6000 : 18000;
+        while (t.altWindow.length > 2 && nowMs - t.altWindow[0].t > windowMs) {
+          t.altWindow.shift();
+        }
+        if (t.altWindow.length >= 2) {
+          altDelta = altM - t.altWindow[0].alt;
+        }
+      }
+
+      const climbThreshold = isSim ? 12 : 15;
+      const isClimbingLift = altDelta !== null && altDelta >= climbThreshold && speedKmh >= 3.5 && speedKmh <= 24;
+      const isStoppedOrQueue = speedKmh < 4.5;
+      const isSkiSpeed = speedKmh >= (isSim ? 9 : 10) && !isClimbingLift && (altDelta === null || altDelta <= 8);
+
+      if (t.currentRun) {
+        const cr = t.currentRun;
+        if (isClimbingLift) {
+          // Teleferiğe binildi → mevcut iniş turunu bitir
+          finalizeCurrentRun(t.idleSinceMs || nowMs);
+          t.livePhase = 'lift';
+          t.idleSinceMs = null;
+          t.movingStreak = 0;
+          return;
+        }
+
+        if (isStoppedOrQueue) {
+          if (!t.idleSinceMs) t.idleSinceMs = nowMs;
+          const idleLimitMs = isSim ? 4500 : 20000;
+          if (nowMs - t.idleSinceMs >= idleLimitMs) {
+            // Teleferik kuyruğu / mola → iniş turunu durma anında kapat
+            finalizeCurrentRun(t.idleSinceMs);
+            t.livePhase = 'idle';
+            t.movingStreak = 0;
+            return;
+          }
+        } else {
+          t.idleSinceMs = null;
+        }
+
+        // Aktif iniş turuna noktayı ekle
+        if (segKm > 0 && segKm < 0.5 && !isStoppedOrQueue) {
+          cr.distanceKm += segKm;
+        }
+        if (speedKmh > cr.maxSpeedKmh) cr.maxSpeedKmh = speedKmh;
+        if (typeof altM === 'number' && Number.isFinite(altM)) {
+          if (cr.maxAlt === null || altM > cr.maxAlt) cr.maxAlt = altM;
+          if (cr.minAlt === null || altM < cr.minAlt) cr.minAlt = altM;
+          cr.dropM = Math.max(cr.dropM, cr.maxAlt - cr.minAlt);
+        }
+        if (!cr.points.length || haversineKm(cr.points[cr.points.length - 1][0], cr.points[cr.points.length - 1][1], lat, lng) >= 0.015) {
+          cr.points.push([lat, lng]);
+        }
+        t.livePhase = 'run';
+        return;
+      }
+
+      // Aktif iniş turu yok: bekleme mi, teleferik mi, yeni iniş mi?
+      if (isClimbingLift) {
+        t.livePhase = 'lift';
+        t.movingStreak = 0;
+        t.idleSinceMs = null;
+        return;
+      }
+
+      if (isSkiSpeed) {
+        t.movingStreak += 1;
+        const neededStreak = isSim ? 2 : 3;
+        if (t.movingStreak >= neededStreak) {
+          const nextIdx = t.completedRuns.length + 1;
+          t.currentRun = {
+            index: nextIdx,
+            startTimeMs: nowMs,
+            distanceKm: segKm < 0.5 ? segKm : 0,
+            maxSpeedKmh: speedKmh,
+            maxAlt: (typeof altM === 'number' && Number.isFinite(altM)) ? altM : null,
+            minAlt: (typeof altM === 'number' && Number.isFinite(altM)) ? altM : null,
+            dropM: 0,
+            points: [[lat, lng]]
+          };
+          t.livePhase = 'run';
+          t.idleSinceMs = null;
+          showToast(`Pist Turu #${nextIdx} başladı!`);
+        }
+      } else {
+        t.movingStreak = 0;
+        t.livePhase = 'idle';
+      }
+    }
+
     function updateTrackingUI() {
       const t = state.tracking;
       document.getElementById('metricSpeed').textContent = t.currentSpeedKmh.toFixed(1);
@@ -1571,6 +1831,8 @@
         stopBtn.classList.remove('hidden');
         setGpsBadge(t.mode === 'sim' ? 'Simülasyon' : 'GPS Aktif', 'bg-emerald-400');
       }
+      updateLivePhaseUI();
+      renderLiveRunsPanel();
       updateSafetyCoordsUI();
     }
 
@@ -1589,15 +1851,18 @@
       return t.elapsedSec;
     }
 
-    function recordPoint(lat, lng, speedMs) {
+    function recordPoint(lat, lng, speedMs, altM = null) {
       const t = state.tracking;
       if (!t.active || t.paused) return;
+      const nowMs = Date.now();
       syncElapsedSecFromClock();
 
+      let segKm = 0;
       if (t.pathCoords.length > 0) {
         const prev = t.pathCoords[t.pathCoords.length - 1];
-        const segKm = haversineKm(prev[0], prev[1], lat, lng);
-        if (segKm < 0.5) {
+        const dKm = haversineKm(prev[0], prev[1], lat, lng);
+        if (dKm < 0.5) {
+          segKm = dKm;
           t.distanceKm += segKm;
         }
       }
@@ -1605,6 +1870,8 @@
       const speedKmh = Math.max(0, (speedMs || 0) * 3.6);
       t.currentSpeedKmh = speedKmh;
       if (speedKmh > t.maxSpeedKmh) t.maxSpeedKmh = speedKmh;
+
+      updateAutoRunSegmentation(lat, lng, speedKmh, segKm, altM, nowMs);
 
       t.lastCoord = [lat, lng];
       t.hasRealGpsFix = true;
@@ -1632,12 +1899,20 @@
         t.accumulatedMs = 0;
         t.segmentStartMs = Date.now();
         t.distanceKm = 0;
+        t.skiDistanceKm = 0;
         t.currentSpeedKmh = 0;
         t.maxSpeedKmh = 0;
         t.speedHistory = [];
         t.timeLabels = [];
         t.pathCoords = [];
+        t.livePhase = 'idle';
+        t.altWindow = [];
+        t.movingStreak = 0;
+        t.idleSinceMs = null;
+        t.currentRun = null;
+        t.completedRuns = [];
         if (trackPolyline) trackPolyline.setLatLngs([]);
+        if (selectedRunPolyline) selectedRunPolyline.setLatLngs([]);
       } else {
         t.paused = false;
         t.segmentStartMs = Date.now();
@@ -1653,7 +1928,7 @@
 
       if (t.mode === 'sim') {
         startSimulationLoop();
-        showToast('Simülasyon başlatıldı — pist inişi canlandırılıyor.');
+        showToast('Simülasyon başlatıldı — pist inişi, bekleme ve teleferik döngüsü canlandırılıyor.');
       } else {
         startRealGpsWatch();
       }
@@ -1676,8 +1951,10 @@
       if (geoWatchId !== null) navigator.geolocation.clearWatch(geoWatchId);
       geoWatchId = navigator.geolocation.watchPosition(
         pos => {
-          const { latitude, longitude, speed } = pos.coords;
-          recordPoint(latitude, longitude, speed !== null ? speed : 0);
+          const { latitude, longitude, speed, altitude, accuracy } = pos.coords;
+          if (typeof accuracy === 'number' && accuracy > 50) return;
+          const altM = (typeof altitude === 'number' && Number.isFinite(altitude)) ? altitude : null;
+          recordPoint(latitude, longitude, speed !== null ? speed : 0, altM);
         },
         () => {
           showToast('GPS sinyali alınamadı. Evden test için Simülasyon modunu seçebilirsin.');
@@ -1691,20 +1968,39 @@
       const resort = getSelectedResort();
       let simLat = state.tracking.pathCoords.length ? state.tracking.lastCoord[0] : resort.coords[0];
       let simLng = state.tracking.pathCoords.length ? state.tracking.lastCoord[1] : resort.coords[1];
+      let simAlt = 2680;
       let step = 0;
 
       simInterval = setInterval(() => {
         if (!state.tracking.active || state.tracking.paused) return;
         step += 1;
-        // Gerçekçi snowboard hız eğrisi (18 - 46 km/s arası slalom)
-        const speedKmh = 24 + Math.sin(step * 0.45) * 12 + (Math.random() * 6);
-        const speedMs = speedKmh / 3.6;
-        // Yaklaşık 1 saniyelik güneydoğu pist inişi
-        const deltaLat = -(speedMs / 111320);
-        const deltaLng = (Math.sin(step * 0.5) * 0.00008) + 0.00004;
-        simLat += deltaLat;
-        simLng += deltaLng;
-        recordPoint(simLat, simLng, speedMs);
+        // 36 saniyelik gerçekçi dağ döngüsü:
+        // 1-14s: Pist İnişi | 15-21s: Teleferik Sırası | 22-36s: Teleferik Çıkışı → tekrar Yeni Tur!
+        const phaseStep = ((step - 1) % 36) + 1;
+        const cycleNum = Math.floor((step - 1) / 36);
+        let speedKmh = 0;
+
+        if (phaseStep <= 14) {
+          // Pist inişi (her turda biraz farklı hız profili)
+          speedKmh = 26 + (cycleNum % 2) * 5 + Math.sin(phaseStep * 0.55) * 12 + (Math.random() * 5);
+          const speedMs = speedKmh / 3.6;
+          simLat -= (speedMs / 111320);
+          simLng += (Math.sin(phaseStep * 0.6) * 0.00007) + 0.00004;
+          simAlt = Math.max(2250, simAlt - 14);
+          recordPoint(simLat, simLng, speedMs, simAlt);
+        } else if (phaseStep <= 21) {
+          // Teleferik sırası / bekleme
+          speedKmh = Math.random() * 1.5;
+          recordPoint(simLat, simLng, speedKmh / 3.6, simAlt);
+        } else {
+          // Teleferik çıkışı (kuzeybatıya geri tırmanış)
+          speedKmh = 15 + (Math.random() * 1.5);
+          const speedMs = speedKmh / 3.6;
+          simLat += (speedMs / 111320) * 0.92;
+          simLng -= 0.000035;
+          simAlt = Math.min(2680, simAlt + 13);
+          recordPoint(simLat, simLng, speedMs, simAlt);
+        }
       }, 1000);
     }
 
@@ -1732,7 +2028,14 @@
       const t = state.tracking;
       syncElapsedSecFromClock();
       t.segmentStartMs = null;
+      if (t.currentRun) {
+        finalizeCurrentRun(Date.now());
+      }
+
       if (t.elapsedSec >= 3) {
+        const laps = t.completedRuns.slice();
+        const skiDist = laps.reduce((acc, r) => acc + r.distanceKm, 0);
+        const totalDrop = laps.reduce((acc, r) => acc + (r.dropM || 0), 0);
         const run = {
           id: Date.now(),
           resort: getSelectedResort().name.replace(' Kayak Merkezi', ''),
@@ -1740,12 +2043,16 @@
           mode: t.mode === 'sim' ? 'Simülasyon' : 'GPS',
           duration: formatDuration(t.elapsedSec),
           distanceKm: t.distanceKm.toFixed(2),
-          maxSpeedKmh: t.maxSpeedKmh.toFixed(1)
+          skiDistanceKm: skiDist.toFixed(2),
+          maxSpeedKmh: t.maxSpeedKmh.toFixed(1),
+          totalDropM: totalDrop,
+          laps
         };
         state.savedRuns.unshift(run);
+        if (laps.length > 0) state.expandedRunIds[run.id] = true;
         persistSavedRuns();
         renderRunHistory();
-        showToast('Sürüş kaydedildi!');
+        showToast(laps.length > 0 ? `Günlük kayıt tamamlandı (${laps.length} pist turu ayrıştırıldı)!` : 'Sürüş kaydedildi!');
       } else {
         showToast('Sürüş sonlandırıldı.');
       }
@@ -1753,8 +2060,33 @@
       t.active = false;
       t.paused = false;
       t.currentSpeedKmh = 0;
+      t.livePhase = 'idle';
+      t.currentRun = null;
+      t.completedRuns = [];
       updateTrackingUI();
       releaseNativeBgWatcherIfUnused();
+    }
+
+    function toggleSavedRunDetails(runId) {
+      state.expandedRunIds[runId] = !state.expandedRunIds[runId];
+      renderRunHistory();
+    }
+
+    function highlightLapOnMap(runId, lapIndex) {
+      const session = state.savedRuns.find(r => r.id === runId);
+      if (!session || !Array.isArray(session.laps)) return;
+      const lap = session.laps.find(l => l.index === lapIndex);
+      if (!lap || !Array.isArray(lap.points) || lap.points.length < 2) {
+        showToast('Bu tur için harita rotası bulunamadı.');
+        return;
+      }
+      switchTab('map');
+      setTimeout(() => {
+        if (!map || !selectedRunPolyline) return;
+        selectedRunPolyline.setLatLngs(lap.points);
+        map.fitBounds(selectedRunPolyline.getBounds(), { padding: [36, 36], maxZoom: 16 });
+        showToast(`Tur #${lap.index} haritada vurgulandı (${lap.distanceKm} km · Maks ${lap.maxSpeedKmh} km/s)`);
+      }, 150);
     }
 
     function renderRunHistory() {
@@ -1766,18 +2098,59 @@
         return;
       }
       clearBtn.classList.remove('hidden');
-      container.innerHTML = state.savedRuns.map(run => `
-        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
-          <div>
-            <div class="text-xs font-bold text-white">${run.resort} <span class="text-[10px] font-medium text-slate-400">· ${run.date} (${run.mode})</span></div>
-            <div class="text-[11px] text-slate-400 mt-0.5">Süre: ${run.duration} · Mesafe: ${run.distanceKm} km</div>
+      container.innerHTML = state.savedRuns.map(run => {
+        const laps = Array.isArray(run.laps) ? run.laps : [];
+        const hasLaps = laps.length > 0;
+        const isOpen = !!state.expandedRunIds[run.id];
+        const lapBadge = hasLaps
+          ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30">${laps.length} Pist Turu</span>`
+          : '';
+        const dropInfo = run.totalDropM >= 10 ? ` · İniş: -${run.totalDropM} m` : '';
+        const lapsHtml = hasLaps && isOpen ? `
+          <div class="mt-2.5 pt-2.5 border-t border-slate-800/90 space-y-1.5">
+            ${laps.map(lap => `
+              <div class="bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-2 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[11px] font-bold text-white">Tur #${lap.index} <span class="text-[10px] font-normal text-slate-400">· ${lap.startLabel} – ${lap.endLabel}</span></div>
+                  <div class="text-[10px] text-slate-400 mt-0.5">${lap.duration} · ${Number(lap.distanceKm).toFixed(2)} km · Ort ${Number(lap.avgSpeedKmh).toFixed(1)} km/s${lap.dropM >= 5 ? ` · -${lap.dropM} m` : ''}</div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <div class="text-right">
+                    <div class="text-xs font-extrabold text-amber-400">${Number(lap.maxSpeedKmh).toFixed(1)} km/s</div>
+                    <div class="text-[9px] text-slate-500">Maks</div>
+                  </div>
+                  ${Array.isArray(lap.points) && lap.points.length >= 2 ? `
+                    <button type="button" data-action="show-lap" data-run-id="${run.id}" data-lap-idx="${lap.index}" class="px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-[10px] font-bold text-sky-300 transition">Harita</button>
+                  ` : ''}
+                </div>
+              </div>
+            `).join('')}
           </div>
-          <div class="text-right">
-            <div class="text-sm font-extrabold text-amber-400">${run.maxSpeedKmh} km/s</div>
-            <div class="text-[10px] text-slate-500">Maks. Hız</div>
+        ` : '';
+
+        return `
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+            <div class="flex items-center justify-between gap-2 ${hasLaps ? 'cursor-pointer' : ''}" ${hasLaps ? `data-action="toggle-run" data-run-id="${run.id}"` : ''}>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs font-bold text-white">${run.resort}</span>
+                  <span class="text-[10px] font-medium text-slate-400">· ${run.date} (${run.mode})</span>
+                  ${lapBadge}
+                </div>
+                <div class="text-[11px] text-slate-400 mt-0.5">Süre: ${run.duration} · Toplam: ${run.distanceKm} km${hasLaps ? ` (İniş: ${run.skiDistanceKm} km)` : ''}${dropInfo}</div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <div class="text-right">
+                  <div class="text-sm font-extrabold text-amber-400">${run.maxSpeedKmh} km/s</div>
+                  <div class="text-[10px] text-slate-500">Maks. Hız</div>
+                </div>
+                ${hasLaps ? `<span class="text-slate-400 text-xs font-bold px-1">${isOpen ? '▲' : '▼'}</span>` : ''}
+              </div>
+            </div>
+            ${lapsHtml}
           </div>
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
 
     function setTrackingMode(mode) {
@@ -2311,9 +2684,24 @@
 
       document.getElementById('clearHistoryBtn').addEventListener('click', () => {
         state.savedRuns = [];
+        state.expandedRunIds = {};
+        if (selectedRunPolyline) selectedRunPolyline.setLatLngs([]);
         persistSavedRuns();
         renderRunHistory();
         showToast('Sürüş geçmişi temizlendi.');
+      });
+
+      document.getElementById('runHistoryList').addEventListener('click', e => {
+        const lapBtn = e.target.closest('[data-action="show-lap"]');
+        if (lapBtn) {
+          e.stopPropagation();
+          highlightLapOnMap(Number(lapBtn.dataset.runId), Number(lapBtn.dataset.lapIdx));
+          return;
+        }
+        const toggleEl = e.target.closest('[data-action="toggle-run"]');
+        if (toggleEl) {
+          toggleSavedRunDetails(Number(toggleEl.dataset.runId));
+        }
       });
 
       document.getElementById('quickSosBtn').addEventListener('click', openSosModal);
