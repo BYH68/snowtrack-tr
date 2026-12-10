@@ -1,1 +1,118 @@
+name: Pist Durumlarini Guncelle
+
+on:
+  schedule:
+    - cron: '0 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch-status:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu cek
+        uses: actions/checkout@v4
+
+      - name: Resmi pist durumlarini cek
+        run: |
+          python3 - << 'PY'
+          import datetime, json, os, re, urllib.request
+
+          HEADERS = {'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36'}
+
+          def fetch_html(url):
+              req = urllib.request.Request(url, headers=HEADERS)
+              with urllib.request.urlopen(req, timeout=25) as r:
+                  return r.read().decode('utf-8', errors='ignore')
+
+          def norm(s):
+              tr = str.maketrans('ÇĞİİÖŞÜçğıöşü', 'cgiiösucgiosu')
+              return re.sub(r'\s+', ' ', s.replace('İ', 'i').replace('I', 'i').lower().translate(tr)).strip()
+
+          def detect_status(chunk):
+              c = norm(chunk)
+              if re.search(r'\bacik\b|status-open|bg-success|text-success|fa-check|yesil', c):
+                  return 'open'
+              if re.search(r'\bkapali\b|status-closed|bg-danger|text-danger|fa-times|kirmizi', c):
+                  return 'closed'
+              return None
+
+          ERC_IDS = [
+              '1','1a','1b','2','2a','2b','3','3a','3b','4','5','6','6a','7','7a','8','9',
+              '10','10a','11','11a','12','13','13a','13b','14','14a','15','15a','15b','15c',
+              '16','16a','16b','16c','17','18','18a','19','19a','19b'
+          ]
+          PAL_MAP = {
+              'p-1a': ['1a', 'ejder'], 'p-4a': ['4a', 'kizilgecit'], 'p-4d': ['4d', 'geyik kaya'],
+              'p-1b': ['1b', 'kuzey'], 'p-4b': ['4b', 'egerli'], 'p-2': ['2 ', 'kapikaya'],
+              'p-5b': ['5b', 'cifte sivri'], 'p-14': ['14 ', 'yusufun dere'], 'p-4e': ['4e', 'sanli asker'],
+              'p-4c': ['4c', 'dadas'], 'p-kirkg': ['kirkgoze'], 'p-3': ['3 ', 'viransehir'],
+              'p-7a': ['7a', 'kardelen'], 'p-7b': ['7b', 'boz yokus'], 'p-9': ['9 ', 'vadi'],
+              'p-13a': ['13a', 'derebogazi'], 'p-6a': ['6a', 'murat dedeman'], 'p-8': ['8 ', 'boran'],
+              'p-13d': ['13d', 'vilayetler'], 'p-13b': ['13b'], 'p-13c': ['13c'],
+              'p-6b': ['6b', 'gelincik'], 'p-12b': ['12b', 'kirkdegirmen'], 'p-carik': ['carik yirtan'],
+              'p-11': ['11 ', 'firtina'], 'p-3a': ['3a'], 'p-3b': ['3b'], 'p-5a': ['5a'], 'p-5c': ['5c'],
+              'p-15a': ['15a'], 'p-15b': ['15b'], 'p-baglanti': ['baglanti yolu'],
+              'p-snowpark': ['snowpark'], 'p-halfpipe': ['halfpipe'], 'p-moguls': ['moguls'],
+              'p-speed': ['speed slope'], 'p-s35': ['s-35', 'sway-1'], 'p-s36': ['s-36', 'sway-2'],
+              'p-s37': ['s-37', 'sway-3'], 'p-s38': ['s-38', 'sway-4'], 'p-s39': ['s-39', 'sway-5a'],
+              'p-s40': ['s-40', 'sway-5b'], 'p-s41': ['s-41', 'sway-6'], 'p-s42': ['s-42', 'sway-7'],
+              'p-s43': ['s-43', 'sway-8'], 'p-s44': ['s-44', 'acemi'], 'p-s45': ['s-45', 'olimpiyat'],
+              'p-s46': ['s-46', 'kanyon'], 'p-s47': ['s-47', 'zor tepe'], 'p-s48': ['s-48', 'tavsanli']
+          }
+
+          result = {
+              'updatedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'sources': {},
+              'statuses': {'erciyes': {}, 'palandoken': {}}
+          }
+
+          # Erciyes
+          try:
+              html = fetch_html('https://www.kayserierciyes.com.tr/pist-ve-teleferik-bilgisi')
+              rows = re.findall(r'<tr[^>]*>.*?</tr>|<li[^>]*>.*?</li>|<div[^>]*class="[^"]*(?:pist|row|item|card)[^"]*"[^>]*>.*?</div>', html, re.S | re.I)
+              for code in ERC_IDS:
+                  pat = re.compile(rf'(?:pist\s*{re.escape(code)}|\b{re.escape(code)}\b)', re.I)
+                  for row in rows:
+                      txt = norm(re.sub(r'<[^>]+>', ' ', row))
+                      if pat.search(txt):
+                          st = detect_status(row)
+                          if st:
+                              result['statuses']['erciyes'][f'e-{code}'] = st
+                              break
+              result['sources']['erciyes'] = f"ok ({len(result['statuses']['erciyes'])})"
+          except Exception as e:
+              result['sources']['erciyes'] = f'err: {e}'
+
+          # Palandoken
+          try:
+              html = fetch_html('https://www.ejder3200.com/merkez/lok-01/canli-bilgi')
+              rows = re.findall(r'<tr[^>]*>.*?</tr>|<li[^>]*>.*?</li>|<div[^>]*class="[^"]*(?:pist|row|item|card)[^"]*"[^>]*>.*?</div>', html, re.S | re.I)
+              for pid, keys in PAL_MAP.items():
+                  for row in rows:
+                      txt = norm(re.sub(r'<[^>]+>', ' ', row))
+                      if any(k in txt for k in keys):
+                          st = detect_status(row)
+                          if st:
+                              result['statuses']['palandoken'][pid] = st
+                              break
+              result['sources']['palandoken'] = f"ok ({len(result['statuses']['palandoken'])})"
+          except Exception as e:
+              result['sources']['palandoken'] = f'err: {e}'
+
+          os.makedirs('data', exist_ok=True)
+          with open('data/piste-status.json', 'w', encoding='utf-8') as f:
+              json.dump(result, f, ensure_ascii=False, indent=2)
+          print(json.dumps(result['sources'], ensure_ascii=False))
+          PY
+
+      - name: Degisiklik varsa kaydet
+        run: |
+          git config user.name "snowtrack-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data/piste-status.json
+          git diff --cached --quiet || git commit -m "chore: pist durumlarini guncelle [skip ci]"
+          git push
 
