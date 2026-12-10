@@ -2444,28 +2444,68 @@
 
       list.innerHTML = state.groupMembers.map(m => {
         const isMe = m.rider_id === state.riderId;
+        const latNum = Number(m.lat);
+        const lngNum = Number(m.lng);
+        const hasCoords = Number.isFinite(latNum) && Number.isFinite(lngNum);
+        const coordLabel = hasCoords ? `${latNum.toFixed(5)}, ${lngNum.toFixed(5)}` : 'Konum yok';
+        const agoText = formatAgo(m.updated_at);
         const sosBadge = m.sos_active
           ? `<span class="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-extrabold animate-pulse">SOS</span>`
           : '';
         return `
-          <div class="bg-slate-950/80 border ${m.sos_active ? 'border-rose-500/70' : 'border-slate-800'} rounded-xl p-3 flex items-center justify-between gap-2">
+          <div data-lat="${hasCoords ? latNum : ''}" data-lng="${hasCoords ? lngNum : ''}" data-name="${m.rider_name}" data-ago="${agoText}" class="copy-member-row cursor-pointer bg-slate-950/80 hover:bg-slate-900/90 active:scale-[0.99] border ${m.sos_active ? 'border-rose-500/70' : 'border-slate-800'} rounded-xl p-3 flex items-center justify-between gap-2 transition">
             <div class="min-w-0">
               <div class="flex items-center gap-1.5">
                 <span class="w-2.5 h-2.5 rounded-full ${m.sos_active ? 'bg-rose-500' : (isMe ? 'bg-emerald-400' : 'bg-violet-400')} shrink-0"></span>
                 <span class="text-xs font-bold text-white truncate">${m.rider_name}${isMe ? ' (Sen)' : ''}</span>
                 ${sosBadge}
               </div>
-              <div class="text-[11px] text-slate-400 mt-0.5">${Number(m.speed_kmh || 0).toFixed(1)} km/s · ${formatAgo(m.updated_at)}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${Number(m.speed_kmh || 0).toFixed(1)} km/s · ${agoText}</div>
+              <div class="text-[10px] text-slate-500 font-mono mt-0.5 truncate">${coordLabel} · Kopyalamak için dokun</div>
             </div>
-            <button data-lat="${m.lat}" data-lng="${m.lng}" data-name="${m.rider_name}" type="button" class="focus-member-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold border border-slate-700 shrink-0 transition">
-              Haritada Gör
-            </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button data-lat="${hasCoords ? latNum : ''}" data-lng="${hasCoords ? lngNum : ''}" data-name="${m.rider_name}" data-ago="${agoText}" type="button" class="copy-member-btn px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[11px] font-semibold border border-emerald-500/35 transition">
+                Kopyala
+              </button>
+              <button data-lat="${hasCoords ? latNum : ''}" data-lng="${hasCoords ? lngNum : ''}" data-name="${m.rider_name}" type="button" class="focus-member-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold border border-slate-700 transition">
+                Harita
+              </button>
+            </div>
           </div>
         `;
       }).join('');
 
+      function copyMemberLocation(el) {
+        const lat = parseFloat(el.dataset.lat);
+        const lng = parseFloat(el.dataset.lng);
+        const name = el.dataset.name || 'Kayakçı';
+        const ago = el.dataset.ago || '';
+        if (isNaN(lat) || isNaN(lng)) {
+          showToast(`${name} için geçerli koordinat bulunamadı.`);
+          return;
+        }
+        const mapsUrl = `https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}`;
+        const payload = `📍 ${name} — Son Konum (SnowTrack TR)
+Koordinat: ${lat.toFixed(5)}, ${lng.toFixed(5)}${ago ? `
+Son Görülme: ${ago}` : ''}
+Harita: ${mapsUrl}`;
+        copyText(payload, `${name} konumu ve harita linki kopyalandı!`);
+      }
+
+      list.querySelectorAll('.copy-member-row').forEach(row => {
+        row.addEventListener('click', () => copyMemberLocation(row));
+      });
+
+      list.querySelectorAll('.copy-member-btn').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          copyMemberLocation(btn);
+        });
+      });
+
       list.querySelectorAll('.focus-member-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
           const lat = parseFloat(btn.dataset.lat);
           const lng = parseFloat(btn.dataset.lng);
           switchTab('map');
