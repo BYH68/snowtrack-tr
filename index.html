@@ -113,7 +113,7 @@
 <body class="min-h-screen bg-slate-950 text-slate-100 pb-24">
 
   <!-- Üst Bilgi Çubuğu -->
-  <header class="sticky top-0 z-30 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80">
+  <header class="sticky top-0 z-[900] bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80">
     <div class="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
         <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow-lg shadow-sky-500/20 shrink-0">
@@ -206,7 +206,7 @@
 
       <!-- İnteraktif Leaflet Haritası -->
       <div class="space-y-2">
-        <div class="relative rounded-2xl overflow-hidden border border-slate-800 shadow-xl">
+        <div class="relative isolate z-0 rounded-2xl overflow-hidden border border-slate-800 shadow-xl">
           <div id="map" style="height: 400px; width: 100%; z-index: 1;"></div>
           <div id="osmLoadingPill" class="hidden absolute top-3 left-3 z-[400] bg-slate-950/90 border border-sky-500/40 text-sky-300 text-[11px] font-semibold px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
@@ -494,7 +494,7 @@
   </main>
 
   <!-- Alt Navigasyon Çubuğu (Mobil Başparmak Dostu) -->
-  <nav class="fixed bottom-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur-lg border-t border-slate-800">
+  <nav class="fixed bottom-0 inset-x-0 z-[900] bg-slate-950/95 backdrop-blur-lg border-t border-slate-800">
     <div class="max-w-2xl mx-auto px-3 py-2 grid grid-cols-3 gap-1">
       <button data-tab="map" type="button" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-sky-400 bg-sky-500/10 transition">
         <i data-lucide="map" class="w-5 h-5"></i>
@@ -512,7 +512,7 @@
   </nav>
 
   <!-- SOS Onay & Paylaşım Modalı -->
-  <div id="sosModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="sosModal" class="hidden fixed inset-0 z-[1100] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-rose-500/50 rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2 text-rose-400 font-bold">
@@ -544,7 +544,7 @@
   </div>
 
   <!-- Toast Bildirimi -->
-  <div id="toast" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-50 opacity-0 transition-opacity duration-300">
+  <div id="toast" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[1200] opacity-0 transition-opacity duration-300">
     <div id="toastText" class="bg-slate-800 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-xl border border-slate-700"></div>
   </div>
 
@@ -1127,8 +1127,8 @@
           pendingZoomFlush = false;
           if (trackPolyline) trackPolyline.setLatLngs(state.tracking.pathCoords);
           updateUserPin();
-          renderGroupMarkersOnMap();
         }
+        renderGroupMarkersOnMap();
         const z = Math.round(map.getZoom());
         if (z === lastRenderedZoom) return;
         lastRenderedZoom = z;
@@ -2654,6 +2654,32 @@
       return `${Math.floor(min / 60)} sa önce`;
     }
 
+    const RIDER_COLOR_PALETTE = [
+      '#a855f7', // Mor
+      '#38bdf8', // Buz Mavisi
+      '#f59e0b', // Kehribar
+      '#ec4899', // Pembe
+      '#06b6d4', // Turkuaz
+      '#f97316', // Turuncu
+      '#818cf8', // İndigo
+      '#84cc16', // Limon Yeşili
+      '#eab308', // Altın Sarısı
+      '#d946ef'  // Fuşya
+    ];
+
+    function getMemberColorMap() {
+      const mapColors = {};
+      const others = state.groupMembers
+        .filter(m => m.rider_id !== state.riderId)
+        .slice()
+        .sort((a, b) => String(a.rider_id || a.rider_name || '').localeCompare(String(b.rider_id || b.rider_name || '')));
+      others.forEach((m, idx) => {
+        const key = m.rider_id || m.rider_name;
+        mapColors[key] = RIDER_COLOR_PALETTE[idx % RIDER_COLOR_PALETTE.length];
+      });
+      return mapColors;
+    }
+
     function renderGroupMembers() {
       const list = document.getElementById('roomMembersList');
       const countEl = document.getElementById('roomMemberCount');
@@ -2664,8 +2690,10 @@
         return;
       }
 
+      const memberColors = getMemberColorMap();
       list.innerHTML = state.groupMembers.map(m => {
         const isMe = m.rider_id === state.riderId;
+        const memberHex = m.sos_active ? '#e11d48' : (isMe ? '#10b981' : (memberColors[m.rider_id || m.rider_name] || '#a855f7'));
         const latNum = Number(m.lat);
         const lngNum = Number(m.lng);
         const hasCoords = Number.isFinite(latNum) && Number.isFinite(lngNum);
@@ -2678,7 +2706,7 @@
           <div data-lat="${hasCoords ? latNum : ''}" data-lng="${hasCoords ? lngNum : ''}" data-name="${m.rider_name}" data-ago="${agoText}" class="copy-member-row cursor-pointer bg-slate-950/80 hover:bg-slate-900/90 active:scale-[0.99] border ${m.sos_active ? 'border-rose-500/70' : 'border-slate-800'} rounded-xl p-3 flex items-center justify-between gap-2 transition">
             <div class="min-w-0">
               <div class="flex items-center gap-1.5">
-                <span class="w-2.5 h-2.5 rounded-full ${m.sos_active ? 'bg-rose-500' : (isMe ? 'bg-emerald-400' : 'bg-violet-400')} shrink-0"></span>
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${memberHex};"></span>
                 <span class="text-xs font-bold text-white truncate">${m.rider_name}${isMe ? ' (Sen)' : ''}</span>
                 ${sosBadge}
               </div>
@@ -2740,13 +2768,24 @@ Harita: ${mapsUrl}`;
     }
 
     function renderGroupMarkersOnMap() {
-      if (!groupMarkersLayer) return;
+      if (!groupMarkersLayer || !map) return;
       if (isMapZooming) {
         pendingZoomFlush = true;
         return;
       }
       groupMarkersLayer.clearLayers();
       const myNormName = String((document.getElementById('riderNameInput') && document.getElementById('riderNameInput').value.trim()) || state.riderName || '').toLocaleLowerCase('tr-TR');
+
+      // Çakışma kontrolü için yerleştirilmiş ekran noktaları (kendi pinimiz dâhil)
+      const placedPts = [];
+      if (userMarker && state.tracking.lastCoord) {
+        placedPts.push(map.latLngToContainerPoint(state.tracking.lastCoord));
+      }
+
+      const memberColors = getMemberColorMap();
+      const collides = (pt) => placedPts.some(p => Math.abs(pt.x - p.x) < 62 && Math.abs(pt.y - p.y) < 34);
+      const fanAnglesDeg = [145, 35, 220, 320, 90, 270, 180, 0, 120, 60, 240, 300];
+
       state.groupMembers.forEach(m => {
         if (m.rider_id === state.riderId) return;
         if (myNormName && String(m.rider_name || '').trim().toLocaleLowerCase('tr-TR') === myNormName) return;
@@ -2754,21 +2793,54 @@ Harita: ${mapsUrl}`;
         const lng = Number(m.lng);
         if (isNaN(lat) || isNaN(lng)) return;
 
+        const memberHex = m.sos_active ? '#e11d48' : (memberColors[m.rider_id || m.rider_name] || '#a855f7');
+
+        const origPt = map.latLngToContainerPoint([lat, lng]);
+        let displayPt = origPt;
+        let wasOffset = false;
+
+        if (collides(origPt)) {
+          outer: for (const radius of [42, 68, 94]) {
+            for (const deg of fanAnglesDeg) {
+              const rad = (deg * Math.PI) / 180;
+              const cand = L.point(origPt.x + Math.cos(rad) * radius, origPt.y + Math.sin(rad) * radius);
+              if (!collides(cand)) {
+                displayPt = cand;
+                wasOffset = true;
+                break outer;
+              }
+            }
+          }
+        }
+        placedPts.push(displayPt);
+
+        const displayLatLng = wasOffset ? map.containerPointToLatLng(displayPt) : L.latLng(lat, lng);
+        if (wasOffset) {
+          L.polyline([[lat, lng], [displayLatLng.lat, displayLatLng.lng]], {
+            color: memberHex,
+            weight: 1.5,
+            dashArray: '3,4',
+            opacity: 0.85,
+            interactive: false
+          }).addTo(groupMarkersLayer);
+        }
+
         const speedNum = Number(m.speed_kmh || 0);
         const speedPart = speedNum >= 1 ? ` · ${speedNum.toFixed(0)} km/s` : '';
         const tagClass = m.sos_active ? 'rider-name-tag sos' : 'rider-name-tag';
-        const dotBg = m.sos_active ? '#e11d48' : '#a855f7';
+        const tagBorderStyle = m.sos_active ? '' : ` style="border-color:${memberHex};"`;
         const label = m.sos_active
           ? `🚨 SOS · ${escapeHtml(m.rider_name)}`
           : `${escapeHtml(m.rider_name)}${speedPart}`;
 
         const icon = L.divIcon({
           className: 'piste-label-icon',
-          html: `<div class="rider-pin-wrap"><div class="${tagClass}">${label}</div><div class="rider-dot" style="background:${dotBg};"></div></div>`,
-          iconSize: [0, 0]
+          html: `<div class="rider-pin-wrap"><div class="${tagClass}"${tagBorderStyle}>${label}</div><div class="rider-dot" style="background:${memberHex};"></div></div>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0]
         });
 
-        L.marker([lat, lng], { icon, zIndexOffset: m.sos_active ? 1000 : 800 })
+        L.marker(displayLatLng, { icon, zIndexOffset: m.sos_active ? 1000 : 800 })
           .bindPopup(
             `<div style="font-family:Inter,sans-serif;min-width:130px;">
               <div style="font-weight:800;font-size:13px;color:#0f172a;">${escapeHtml(m.rider_name)}</div>
