@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-10T17:46:40.756Z",
+  "updatedAt": "2026-12-10T19:04:52.853Z",
   "sources": {
     "palandoken": "err: page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.ejder3200.com/merkez/lok-01/canli-bilgi?tab=pistes\", waiting until \"networkidle\"\n",
     "erciyes": "err: page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.kayserierciyes.com.tr/pist-ve-teleferik-bilgisi\", waiting until \"networkidle\"\n"
