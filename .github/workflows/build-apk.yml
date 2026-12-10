@@ -33,34 +33,400 @@ jobs:
         run: |
           npm install
           npx cap add android
-
-      - name: Arka plan konum izinlerini ekle
-        run: |
-          python3 - << 'PY'
-          p = "android/app/src/main/AndroidManifest.xml"
-          s = open(p).read()
-          perms = """
-          <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-          <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-          <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
-          <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-          <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-          <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-          """
-          s = s.replace("<application", perms + "\n    <application", 1)
-          open(p, "w").write(s)
-          PY
           npx cap sync android
 
-      - name: Android APK derle
+      - name: Kalici Native Android GPS Servisini Ekle
+        run: |
+          python3 - << 'PY'
+          import glob, os, re
+
+          main_acts = glob.glob('android/app/src/main/java/**/MainActivity.java', recursive=True)
+          assert main_acts, 'MainActivity.java bulunamadi'
+          main_act_path = main_acts[0]
+          pkg_dir = os.path.dirname(main_act_path)
+          with open(main_act_path, 'r', encoding='utf-8') as f:
+              main_src = f.read()
+          m = re.search(r'package\s+([\w.]+);', main_src)
+          pkg = m.group(1) if m else 'com.snowtrack.tr'
+
+          service_java = f'''package {pkg};
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.ServiceInfo;
+          import android.location.Location;
+          import android.location.LocationListener;
+          import android.location.LocationManager;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.IBinder;
+          import android.os.Looper;
+          import androidx.core.app.NotificationCompat;
+          import org.json.JSONObject;
+          import java.io.File;
+          import java.io.FileWriter;
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.nio.charset.StandardCharsets;
+          import java.text.SimpleDateFormat;
+          import java.util.Date;
+          import java.util.Locale;
+          import java.util.TimeZone;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+
+          public class SnowTrackForegroundService extends Service implements LocationListener {{
+              public static final Object FILE_LOCK = new Object();
+              public static final String TRACK_FILE = "snowtrack_native_track.jsonl";
+              private static final String PREFS = "snowtrack_native_prefs";
+              private static final String CHANNEL_ID = "snowtrack_bg_channel";
+              private static final int NOTIF_ID = 7001;
+
+              private LocationManager locationManager;
+              private final ExecutorService netExec = Executors.newSingleThreadExecutor();
+              private long lastPushMs = 0L;
+
+              private boolean recording = false;
+              private boolean sharing = false;
+              private String supabaseUrl = "";
+              private String supabaseKey = "";
+              private String roomCode = "ERCIYES-2026";
+              private String riderId = "rider_android";
+              private String riderName = "Kayakci";
+              private boolean sosActive = false;
+
+              @Override
+              public void onCreate() {{
+                  super.onCreate();
+                  locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+                  createChannel();
+              }}
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {{
+                  SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+                  if (intent != null && intent.hasExtra("recording")) {{
+                      recording = intent.getBooleanExtra("recording", false);
+                      sharing = intent.getBooleanExtra("sharing", false);
+                      supabaseUrl = intent.getStringExtra("supabaseUrl") != null ? intent.getStringExtra("supabaseUrl") : "";
+                      supabaseKey = intent.getStringExtra("supabaseKey") != null ? intent.getStringExtra("supabaseKey") : "";
+                      roomCode = intent.getStringExtra("roomCode") != null ? intent.getStringExtra("roomCode") : "ERCIYES-2026";
+                      riderId = intent.getStringExtra("riderId") != null ? intent.getStringExtra("riderId") : "rider_android";
+                      riderName = intent.getStringExtra("riderName") != null ? intent.getStringExtra("riderName") : "Kayakci";
+                      sosActive = intent.getBooleanExtra("sosActive", false);
+                      sp.edit()
+                        .putBoolean("recording", recording)
+                        .putBoolean("sharing", sharing)
+                        .putString("supabaseUrl", supabaseUrl)
+                        .putString("supabaseKey", supabaseKey)
+                        .putString("roomCode", roomCode)
+                        .putString("riderId", riderId)
+                        .putString("riderName", riderName)
+                        .putBoolean("sosActive", sosActive)
+                        .apply();
+                  }} else {{
+                      recording = sp.getBoolean("recording", false);
+                      sharing = sp.getBoolean("sharing", false);
+                      supabaseUrl = sp.getString("supabaseUrl", "");
+                      supabaseKey = sp.getString("supabaseKey", "");
+                      roomCode = sp.getString("roomCode", "ERCIYES-2026");
+                      riderId = sp.getString("riderId", "rider_android");
+                      riderName = sp.getString("riderName", "Kayakci");
+                      sosActive = sp.getBoolean("sosActive", false);
+                  }}
+
+                  if (!recording && !sharing) {{
+                      stopSelf();
+                      return START_NOT_STICKY;
+                  }}
+
+                  String msg = recording && sharing
+                      ? "Kayis kaydi ve canli konum arka planda aktif"
+                      : (recording ? "Pist kaydi arka planda aktif" : "Canli konum paylasimi arka planda aktif");
+                  Notification notif = buildNotification(msg);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
+                      startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+                  }} else {{
+                      startForeground(NOTIF_ID, notif);
+                  }}
+
+                  startLocationUpdates();
+                  return START_STICKY;
+              }}
+
+              private void createChannel() {{
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+                      NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "SnowTrack TR Arka Plan", NotificationManager.IMPORTANCE_LOW);
+                      NotificationManager nm = getSystemService(NotificationManager.class);
+                      if (nm != null) nm.createNotificationChannel(ch);
+                  }}
+              }}
+
+              private Notification buildNotification(String text) {{
+                  Intent openIntent = new Intent(this, MainActivity.class);
+                  openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                  PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                  return new NotificationCompat.Builder(this, CHANNEL_ID)
+                      .setContentTitle("SnowTrack TR Aktif")
+                      .setContentText(text)
+                      .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                      .setOngoing(true)
+                      .setContentIntent(pi)
+                      .build();
+              }}
+
+              private void startLocationUpdates() {{
+                  if (locationManager == null) return;
+                  try {{
+                      locationManager.removeUpdates(this);
+                      if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {{
+                          locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 3f, this, Looper.getMainLooper());
+                      }}
+                      if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {{
+                          locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 10f, this, Looper.getMainLooper());
+                      }}
+                  }} catch (SecurityException ignored) {{}}
+              }}
+
+              @Override
+              public void onLocationChanged(Location loc) {{
+                  if (loc == null) return;
+                  if (loc.hasAccuracy() && loc.getAccuracy() > 50f) return;
+
+                  double lat = loc.getLatitude();
+                  double lng = loc.getLongitude();
+                  double speedMs = loc.hasSpeed() ? Math.max(0.0, loc.getSpeed()) : 0.0;
+                  Double altM = loc.hasAltitude() ? loc.getAltitude() : null;
+                  long ts = System.currentTimeMillis();
+
+                  try {{
+                      JSONObject obj = new JSONObject();
+                      obj.put("lat", lat);
+                      obj.put("lng", lng);
+                      obj.put("speedMs", speedMs);
+                      if (altM != null) obj.put("altM", altM);
+                      obj.put("ts", ts);
+                      synchronized (FILE_LOCK) {{
+                          File file = new File(getFilesDir(), TRACK_FILE);
+                          try (FileWriter fw = new FileWriter(file, true)) {{
+                              fw.write(obj.toString() + "\\n");
+                          }}
+                      }}
+                  }} catch (Exception ignored) {{}}
+
+                  if (sharing && !supabaseUrl.isEmpty() && !supabaseKey.isEmpty() && (ts - lastPushMs) >= 5000L) {{
+                      lastPushMs = ts;
+                      final double fLat = lat;
+                      final double fLng = lng;
+                      final double fSpeedKmh = Math.round(speedMs * 3.6 * 10.0) / 10.0;
+                      netExec.execute(() -> pushToSupabase(fLat, fLng, fSpeedKmh));
+                  }}
+              }}
+
+              private void pushToSupabase(double lat, double lng, double speedKmh) {{
+                  HttpURLConnection conn = null;
+                  try {{
+                      URL url = new URL(supabaseUrl + "/rest/v1/live_locations?on_conflict=room_code,rider_id");
+                      conn = (HttpURLConnection) url.openConnection();
+                      conn.setRequestMethod("POST");
+                      conn.setConnectTimeout(8000);
+                      conn.setReadTimeout(8000);
+                      conn.setDoOutput(true);
+                      conn.setRequestProperty("Content-Type", "application/json");
+                      conn.setRequestProperty("apikey", supabaseKey);
+                      conn.setRequestProperty("Prefer", "resolution=merge-duplicates");
+                      if (!supabaseKey.startsWith("sb_publishable_")) {{
+                          conn.setRequestProperty("Authorization", "Bearer " + supabaseKey);
+                      }}
+                      SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+                      iso.setTimeZone(TimeZone.getTimeZone("UTC"));
+                      JSONObject body = new JSONObject();
+                      body.put("room_code", roomCode);
+                      body.put("rider_id", riderId);
+                      body.put("rider_name", riderName);
+                      body.put("lat", Math.round(lat * 1000000.0) / 1000000.0);
+                      body.put("lng", Math.round(lng * 1000000.0) / 1000000.0);
+                      body.put("speed_kmh", speedKmh);
+                      body.put("sos_active", sosActive);
+                      body.put("updated_at", iso.format(new Date()));
+                      byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+                      try (OutputStream os = conn.getOutputStream()) {{
+                          os.write(bytes);
+                      }}
+                      conn.getResponseCode();
+                  }} catch (Exception ignored) {{
+                  }} finally {{
+                      if (conn != null) conn.disconnect();
+                  }}
+              }}
+
+              @Override public void onStatusChanged(String provider, int status, Bundle extras) {{}}
+              @Override public void onProviderEnabled(String provider) {{}}
+              @Override public void onProviderDisabled(String provider) {{}}
+
+              @Override
+              public void onDestroy() {{
+                  super.onDestroy();
+                  try {{
+                      if (locationManager != null) locationManager.removeUpdates(this);
+                  }} catch (Exception ignored) {{}}
+                  netExec.shutdownNow();
+              }}
+
+              @Override
+              public IBinder onBind(Intent intent) {{
+                  return null;
+              }}
+          }}
+          '''
+
+          plugin_java = f'''package {pkg};
+
+          import android.Manifest;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.JSArray;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import org.json.JSONObject;
+          import java.io.BufferedReader;
+          import java.io.File;
+          import java.io.FileReader;
+          import java.util.ArrayList;
+          import java.util.List;
+
+          @CapacitorPlugin(name = "SnowTrackNative")
+          public class SnowTrackNativePlugin extends Plugin {{
+              @PluginMethod
+              public void configureAndStart(PluginCall call) {{
+                  Context ctx = getContext();
+                  List<String> req = new ArrayList<>();
+                  if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {{
+                      req.add(Manifest.permission.ACCESS_FINE_LOCATION);
+                  }}
+                  if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {{
+                      req.add(Manifest.permission.POST_NOTIFICATIONS);
+                  }}
+                  if (!req.isEmpty() && getActivity() != null) {{
+                      ActivityCompat.requestPermissions(getActivity(), req.toArray(new String[0]), 7010);
+                  }}
+                  Intent intent = new Intent(ctx, SnowTrackForegroundService.class);
+                  intent.putExtra("recording", Boolean.TRUE.equals(call.getBoolean("recording", false)));
+                  intent.putExtra("sharing", Boolean.TRUE.equals(call.getBoolean("sharing", false)));
+                  intent.putExtra("supabaseUrl", call.getString("supabaseUrl", ""));
+                  intent.putExtra("supabaseKey", call.getString("supabaseKey", ""));
+                  intent.putExtra("roomCode", call.getString("roomCode", "ERCIYES-2026"));
+                  intent.putExtra("riderId", call.getString("riderId", "rider_android"));
+                  intent.putExtra("riderName", call.getString("riderName", "Kayakci"));
+                  intent.putExtra("sosActive", Boolean.TRUE.equals(call.getBoolean("sosActive", false)));
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+                      ctx.startForegroundService(intent);
+                  }} else {{
+                      ctx.startService(intent);
+                  }}
+                  call.resolve(new JSObject().put("started", true));
+              }}
+
+              @PluginMethod
+              public void stopService(PluginCall call) {{
+                  Context ctx = getContext();
+                  ctx.getSharedPreferences("snowtrack_native_prefs", Context.MODE_PRIVATE)
+                     .edit().putBoolean("recording", false).putBoolean("sharing", false).apply();
+                  ctx.stopService(new Intent(ctx, SnowTrackForegroundService.class));
+                  call.resolve(new JSObject().put("stopped", true));
+              }}
+
+              @PluginMethod
+              public void drainPoints(PluginCall call) {{
+                  JSArray arr = new JSArray();
+                  synchronized (SnowTrackForegroundService.FILE_LOCK) {{
+                      File file = new File(getContext().getFilesDir(), SnowTrackForegroundService.TRACK_FILE);
+                      if (file.exists()) {{
+                          try (BufferedReader br = new BufferedReader(new FileReader(file))) {{
+                              String line;
+                              while ((line = br.readLine()) != null) {{
+                                  line = line.trim();
+                                  if (!line.isEmpty()) {{
+                                      arr.put(new JSONObject(line));
+                                  }}
+                              }}
+                          }} catch (Exception ignored) {{}}
+                          file.delete();
+                      }}
+                  }}
+                  JSObject res = new JSObject();
+                  res.put("points", arr);
+                  call.resolve(res);
+              }}
+          }}
+          '''
+
+          with open(os.path.join(pkg_dir, 'SnowTrackForegroundService.java'), 'w', encoding='utf-8') as f:
+              f.write(service_java)
+          with open(os.path.join(pkg_dir, 'SnowTrackNativePlugin.java'), 'w', encoding='utf-8') as f:
+              f.write(plugin_java)
+
+          if 'SnowTrackNativePlugin' not in main_src:
+              if 'import android.os.Bundle;' not in main_src:
+                  main_src = main_src.replace('import com.getcapacitor.BridgeActivity;', 'import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;')
+              main_src = re.sub(
+                  r'(public class MainActivity extends BridgeActivity\s*\{)',
+                  r'\1\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(SnowTrackNativePlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n',
+                  main_src,
+                  count=1
+              )
+              with open(main_act_path, 'w', encoding='utf-8') as f:
+                  f.write(main_src)
+
+          manifest_path = 'android/app/src/main/AndroidManifest.xml'
+          with open(manifest_path, 'r', encoding='utf-8') as f:
+              man = f.read()
+
+          perms = [
+              'android.permission.ACCESS_FINE_LOCATION',
+              'android.permission.ACCESS_COARSE_LOCATION',
+              'android.permission.ACCESS_BACKGROUND_LOCATION',
+              'android.permission.FOREGROUND_SERVICE',
+              'android.permission.FOREGROUND_SERVICE_LOCATION',
+              'android.permission.POST_NOTIFICATIONS',
+              'android.permission.INTERNET'
+          ]
+          for p in perms:
+              if p not in man:
+                  man = man.replace('<application', f'    <uses-permission android:name="{p}" />\n    <application', 1)
+
+          service_tag = '        <service android:name=".SnowTrackForegroundService" android:exported="false" android:foregroundServiceType="location" android:stopWithTask="false" />'
+          if 'SnowTrackForegroundService' not in man:
+              man = man.replace('</application>', service_tag + '\n    </application>', 1)
+
+          with open(manifest_path, 'w', encoding='utf-8') as f:
+              f.write(man)
+          print('Native Android servis basariyla eklendi!')
+          PY
+
+      - name: Debug APK derle
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: APK dosyasini yayinla
+      - name: APK dosyasini yukle
         uses: actions/upload-artifact@v4
         with:
           name: SnowTrackTR-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
-
