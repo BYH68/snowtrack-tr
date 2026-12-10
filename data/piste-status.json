@@ -1,8 +1,8 @@
 {
-  "updatedAt": "2026-12-10T17:20:43.400494+00:00",
+  "updatedAt": "2026-12-10T17:46:40.756Z",
   "sources": {
-    "erciyes": "err: <urlopen error timed out>",
-    "palandoken": "err: HTTP Error 403: Forbidden"
+    "palandoken": "err: page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.ejder3200.com/merkez/lok-01/canli-bilgi?tab=pistes\", waiting until \"networkidle\"\n",
+    "erciyes": "err: page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.kayserierciyes.com.tr/pist-ve-teleferik-bilgisi\", waiting until \"networkidle\"\n"
   },
   "statuses": {
     "erciyes": {},
