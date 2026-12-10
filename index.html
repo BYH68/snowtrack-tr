@@ -256,16 +256,25 @@
           </div>
         </div>
 
-        <div class="flex items-center justify-between gap-2 flex-wrap bg-slate-900/70 border border-slate-800 rounded-xl px-3 py-2">
-          <div class="flex items-center gap-1.5" id="statusFilters">
-            <button data-st="all" type="button" class="st-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30">Tüm Durumlar</button>
-            <button data-st="open" type="button" class="st-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-emerald-300 border border-slate-700">Açık</button>
-            <button data-st="closed" type="button" class="st-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-rose-300 border border-slate-700">Kapalı</button>
+        <div class="bg-slate-900/70 border border-slate-800 rounded-xl px-3 py-2 space-y-1.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5" id="statusFilters">
+              <button data-st="all" type="button" class="st-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30">Tüm Durumlar</button>
+              <button data-st="open" type="button" class="st-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-emerald-300 border border-slate-700">Açık</button>
+              <button data-st="closed" type="button" class="st-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-rose-300 border border-slate-700">Kapalı</button>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="refreshPisteStatusBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+                <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                <span>Yenile</span>
+              </button>
+              <a id="officialStatusLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden inline-flex items-center gap-1 text-[11px] font-semibold text-sky-400 hover:text-sky-300 transition">
+                <span>Resmi</span>
+                <i data-lucide="external-link" class="w-3 h-3"></i>
+              </a>
+            </div>
           </div>
-          <a id="officialStatusLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden inline-flex items-center gap-1 text-[11px] font-semibold text-sky-400 hover:text-sky-300 transition">
-            <span>Resmi Pist Durumu</span>
-            <i data-lucide="external-link" class="w-3 h-3"></i>
-          </a>
+          <div id="pisteStatusMeta" class="text-[10px] text-slate-400">Canlı pist durumu kontrol ediliyor...</div>
         </div>
 
         <div class="relative">
@@ -1413,8 +1422,13 @@
       });
     }
 
-    // 8 Aralık 2026 resmi kaynak doğrulamalı varsayılan pist durumları (salt okunur)
+    // Varsayılan yedek pist durumları (canlı JSON henüz kurulmadıysa kullanılır)
     const PALANDOKEN_OPEN_IDS = new Set(['p-7a', 'p-6a', 'p-13d', 'p-6b', 'p-12b']);
+    const LIVE_PISTE_STATUS_URLS = [
+      'https://raw.githubusercontent.com/BYH68/snowtrack-tr/main/data/piste-status.json',
+      './data/piste-status.json'
+    ];
+    let livePisteStatusMeta = { loaded: false, updatedAt: null, sources: {} };
 
     function getDefaultPisteStatus(resortId, pisteId) {
       if (resortId === 'palandoken') {
@@ -1426,7 +1440,63 @@
       return 'unknown';
     }
 
+    function updatePisteStatusMetaUI() {
+      const el = document.getElementById('pisteStatusMeta');
+      if (!el) return;
+      if (livePisteStatusMeta.loaded && livePisteStatusMeta.updatedAt) {
+        const dt = new Date(livePisteStatusMeta.updatedAt);
+        const formatted = Number.isNaN(dt.getTime())
+          ? livePisteStatusMeta.updatedAt
+          : dt.toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+        el.innerHTML = `<span class="text-emerald-400 font-semibold">● Canlı Resmi Veri</span> · Son güncelleme: ${formatted}`;
+      } else {
+        el.textContent = 'Yedek veri (8 Ara) · Canlı otomatik güncelleme için GitHub botunu ekleyin.';
+      }
+    }
+
+    async function fetchLivePisteStatusJson(forceToast = false) {
+      let payload = null;
+      for (const baseUrl of LIVE_PISTE_STATUS_URLS) {
+        try {
+          const sep = baseUrl.includes('?') ? '&' : '?';
+          const res = await fetch(`${baseUrl}${sep}t=${Date.now()}`, { cache: 'no-store' });
+          if (!res.ok) continue;
+          const json = await res.json();
+          if (json && json.statuses && typeof json.statuses === 'object') {
+            payload = json;
+            break;
+          }
+        } catch (e) {}
+      }
+
+      if (payload) {
+        Object.keys(payload.statuses).forEach(rId => {
+          const mapObj = payload.statuses[rId];
+          if (!mapObj || typeof mapObj !== 'object') return;
+          Object.entries(mapObj).forEach(([pId, st]) => {
+            if (st === 'open' || st === 'closed' || st === 'unknown') {
+              state.pisteStatuses[pId] = st;
+            }
+          });
+        });
+        livePisteStatusMeta = {
+          loaded: true,
+          updatedAt: payload.updatedAt || new Date().toISOString(),
+          sources: payload.sources || {}
+        };
+        updatePisteStatusMetaUI();
+        renderPistes();
+        if (forceToast) showToast('Resmi pist durumları güncellendi!');
+        return true;
+      }
+
+      updatePisteStatusMetaUI();
+      if (forceToast) showToast('Canlı durum dosyası (data/piste-status.json) henüz bulunamadı.');
+      return false;
+    }
+
     async function fetchPisteStatusesFromSupabase(resortId) {
+      await fetchLivePisteStatusJson(false);
       try {
         const client = getSupabaseClient();
         const { data, error } = await client
@@ -1441,7 +1511,7 @@
         });
         if (state.selectedResortId === resortId) renderPistes();
       } catch (e) {
-        // Tablo yoksa varsayılan resmi durumlarla devam et
+        // Tablo yoksa canlı JSON / varsayılan resmi durumlarla devam et
       }
     }
 
@@ -2571,6 +2641,13 @@
           renderPistes();
         });
       });
+
+      const refreshStBtn = document.getElementById('refreshPisteStatusBtn');
+      if (refreshStBtn) {
+        refreshStBtn.addEventListener('click', () => {
+          fetchLivePisteStatusJson(true);
+        });
+      }
 
 
 
