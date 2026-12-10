@@ -1980,11 +1980,11 @@
       const t = state.tracking;
       const isSim = t.mode === 'sim';
 
-      // Son 15 saniyelik irtifa penceresini tut (teleferik çıkışı vs pist inişi ayrımı)
+      // Son 25 saniyelik irtifa penceresini tut (teleferik çıkışı vs pist inişi ayrımı)
       let altDelta = null;
       if (typeof altM === 'number' && Number.isFinite(altM)) {
         t.altWindow.push({ t: nowMs, alt: altM });
-        const windowMs = isSim ? 6000 : 18000;
+        const windowMs = isSim ? 6000 : 25000;
         while (t.altWindow.length > 2 && nowMs - t.altWindow[0].t > windowMs) {
           t.altWindow.shift();
         }
@@ -1993,15 +1993,15 @@
         }
       }
 
-      const climbThreshold = isSim ? 12 : 15;
-      const isClimbingLift = altDelta !== null && altDelta >= climbThreshold && speedKmh >= 3.5 && speedKmh <= 24;
+      const climbThreshold = isSim ? 12 : 18;
+      const isClimbingLift = altDelta !== null && altDelta >= climbThreshold && speedKmh >= 3.5 && speedKmh <= 25;
       const isStoppedOrQueue = speedKmh < 4.5;
       const isSkiSpeed = speedKmh >= (isSim ? 9 : 10) && !isClimbingLift && (altDelta === null || altDelta <= 8);
 
       if (t.currentRun) {
         const cr = t.currentRun;
         if (isClimbingLift) {
-          // Teleferiğe binildi → mevcut iniş turunu bitir
+          // Teleferiğe binildi → mevcut iniş turunu duraklama başladıysa o anda kapat (bekleme süresini sil)
           finalizeCurrentRun(t.idleSinceMs || nowMs);
           t.livePhase = 'lift';
           t.idleSinceMs = null;
@@ -2011,9 +2011,9 @@
 
         if (isStoppedOrQueue) {
           if (!t.idleSinceMs) t.idleSinceMs = nowMs;
-          const idleLimitMs = isSim ? 4500 : 20000;
+          const idleLimitMs = isSim ? 4500 : 120000;
           if (nowMs - t.idleSinceMs >= idleLimitMs) {
-            // Teleferik kuyruğu / mola → iniş turunu durma anında kapat
+            // 2 dk bekleme doldu → iniş turunu durmanın başladığı anda kapat (son 2 dk duraksamayı sil)
             finalizeCurrentRun(t.idleSinceMs);
             t.livePhase = 'idle';
             t.movingStreak = 0;
@@ -2320,7 +2320,7 @@
       syncElapsedSecFromClock();
       t.segmentStartMs = null;
       if (t.currentRun) {
-        finalizeCurrentRun(Date.now());
+        finalizeCurrentRun(t.idleSinceMs || Date.now());
       }
 
       if (t.elapsedSec >= 3) {
