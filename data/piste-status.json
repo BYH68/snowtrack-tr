@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-12T20:53:54.369Z",
+  "updatedAt": "2026-12-12T22:53:33.120Z",
   "sources": {
     "palandoken": "err: page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.ejder3200.com/merkez/lok-01/canli-bilgi?tab=pistes\", waiting until \"networkidle\"\n",
     "erciyes": "ok (0)"
