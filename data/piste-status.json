@@ -1,11 +1,53 @@
 {
-  "updatedAt": "2026-12-12T10:53:28.399Z",
+  "updatedAt": "2026-12-12T12:55:32.708Z",
   "sources": {
     "palandoken": "err: page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.ejder3200.com/merkez/lok-01/canli-bilgi?tab=pistes\", waiting until \"networkidle\"\n",
-    "erciyes": "err: page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.kayserierciyes.com.tr/pist-ve-teleferik-bilgisi\", waiting until \"networkidle\"\n"
+    "erciyes": "ok (41)"
   },
   "statuses": {
-    "erciyes": {},
+    "erciyes": {
+      "e-1": "closed",
+      "e-1a": "closed",
+      "e-1b": "closed",
+      "e-2": "closed",
+      "e-2a": "closed",
+      "e-2b": "closed",
+      "e-3": "closed",
+      "e-3a": "closed",
+      "e-3b": "closed",
+      "e-4": "closed",
+      "e-5": "closed",
+      "e-6": "closed",
+      "e-6a": "closed",
+      "e-7": "closed",
+      "e-7a": "closed",
+      "e-8": "closed",
+      "e-9": "closed",
+      "e-10": "open",
+      "e-10a": "closed",
+      "e-11": "open",
+      "e-11a": "closed",
+      "e-12": "closed",
+      "e-13": "open",
+      "e-13a": "closed",
+      "e-13b": "closed",
+      "e-14": "closed",
+      "e-14a": "closed",
+      "e-15": "closed",
+      "e-15a": "closed",
+      "e-15b": "closed",
+      "e-15c": "closed",
+      "e-16": "closed",
+      "e-16a": "closed",
+      "e-16b": "open",
+      "e-16c": "closed",
+      "e-17": "closed",
+      "e-18": "closed",
+      "e-18a": "closed",
+      "e-19": "open",
+      "e-19a": "closed",
+      "e-19b": "closed"
+    },
     "palandoken": {}
   }
 }
