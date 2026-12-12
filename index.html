@@ -2776,15 +2776,20 @@ Harita: ${mapsUrl}`;
       groupMarkersLayer.clearLayers();
       const myNormName = String((document.getElementById('riderNameInput') && document.getElementById('riderNameInput').value.trim()) || state.riderName || '').toLocaleLowerCase('tr-TR');
 
-      // Çakışma kontrolü için yerleştirilmiş ekran noktaları (kendi pinimiz dâhil)
-      const placedPts = [];
+      // Noktalar her zaman gerçek GPS konumunda kalır; yalnızca çakışan isim etiketleri ayrılır
+      const placedLabels = [];
       if (userMarker && state.tracking.lastCoord) {
-        placedPts.push(map.latLngToContainerPoint(state.tracking.lastCoord));
+        const myPt = map.latLngToContainerPoint(state.tracking.lastCoord);
+        placedLabels.push({ x: myPt.x, y: myPt.y - 22 });
       }
 
       const memberColors = getMemberColorMap();
-      const collides = (pt) => placedPts.some(p => Math.abs(pt.x - p.x) < 62 && Math.abs(pt.y - p.y) < 34);
-      const fanAnglesDeg = [145, 35, 220, 320, 90, 270, 180, 0, 120, 60, 240, 300];
+      const labelCollides = (x, y) => placedLabels.some(p => Math.abs(x - p.x) < 84 && Math.abs(y - p.y) < 26);
+      const labelOffsets = [
+        [0, -22], [0, 24], [58, -22], [-58, -22],
+        [58, 24], [-58, 24], [0, -48], [0, 50],
+        [82, 0], [-82, 0], [64, -48], [-64, -48], [64, 50], [-64, 50]
+      ];
 
       state.groupMembers.forEach(m => {
         if (m.rider_id === state.riderId) return;
@@ -2794,53 +2799,40 @@ Harita: ${mapsUrl}`;
         if (isNaN(lat) || isNaN(lng)) return;
 
         const memberHex = m.sos_active ? '#e11d48' : (memberColors[m.rider_id || m.rider_name] || '#a855f7');
-
         const origPt = map.latLngToContainerPoint([lat, lng]);
-        let displayPt = origPt;
-        let wasOffset = false;
 
-        if (collides(origPt)) {
-          outer: for (const radius of [42, 68, 94]) {
-            for (const deg of fanAnglesDeg) {
-              const rad = (deg * Math.PI) / 180;
-              const cand = L.point(origPt.x + Math.cos(rad) * radius, origPt.y + Math.sin(rad) * radius);
-              if (!collides(cand)) {
-                displayPt = cand;
-                wasOffset = true;
-                break outer;
-              }
-            }
+        let dx = 0;
+        let dy = -22;
+        for (const [ox, oy] of labelOffsets) {
+          if (!labelCollides(origPt.x + ox, origPt.y + oy)) {
+            dx = ox;
+            dy = oy;
+            break;
           }
         }
-        placedPts.push(displayPt);
-
-        const displayLatLng = wasOffset ? map.containerPointToLatLng(displayPt) : L.latLng(lat, lng);
-        if (wasOffset) {
-          L.polyline([[lat, lng], [displayLatLng.lat, displayLatLng.lng]], {
-            color: memberHex,
-            weight: 1.5,
-            dashArray: '3,4',
-            opacity: 0.85,
-            interactive: false
-          }).addTo(groupMarkersLayer);
-        }
+        placedLabels.push({ x: origPt.x + dx, y: origPt.y + dy });
 
         const speedNum = Number(m.speed_kmh || 0);
         const speedPart = speedNum >= 1 ? ` · ${speedNum.toFixed(0)} km/s` : '';
         const tagClass = m.sos_active ? 'rider-name-tag sos' : 'rider-name-tag';
-        const tagBorderStyle = m.sos_active ? '' : ` style="border-color:${memberHex};"`;
         const label = m.sos_active
           ? `🚨 SOS · ${escapeHtml(m.rider_name)}`
           : `${escapeHtml(m.rider_name)}${speedPart}`;
 
+        const stemSvg = (dx !== 0 || dy !== -22)
+          ? `<svg width="1" height="1" style="position:absolute;left:0;top:0;overflow:visible;pointer-events:none;"><line x1="0" y1="0" x2="${dx}" y2="${dy}" stroke="${memberHex}" stroke-width="1.5" stroke-dasharray="3,3" stroke-opacity="0.85" /></svg>`
+          : '';
+        const tagStyle = `position:absolute;left:${dx}px;top:${dy}px;transform:translate(-50%,-50%);margin:0;${m.sos_active ? '' : `border-color:${memberHex};`}`;
+        const dotStyle = `position:absolute;left:0;top:0;transform:translate(-50%,-50%);background:${memberHex};`;
+
         const icon = L.divIcon({
           className: 'piste-label-icon',
-          html: `<div class="rider-pin-wrap"><div class="${tagClass}"${tagBorderStyle}>${label}</div><div class="rider-dot" style="background:${memberHex};"></div></div>`,
+          html: `<div style="position:relative;width:0;height:0;pointer-events:auto;">${stemSvg}<div class="rider-dot" style="${dotStyle}"></div><div class="${tagClass}" style="${tagStyle}">${label}</div></div>`,
           iconSize: [0, 0],
           iconAnchor: [0, 0]
         });
 
-        L.marker(displayLatLng, { icon, zIndexOffset: m.sos_active ? 1000 : 800 })
+        L.marker([lat, lng], { icon, zIndexOffset: m.sos_active ? 1000 : 800 })
           .bindPopup(
             `<div style="font-family:Inter,sans-serif;min-width:130px;">
               <div style="font-weight:800;font-size:13px;color:#0f172a;">${escapeHtml(m.rider_name)}</div>
