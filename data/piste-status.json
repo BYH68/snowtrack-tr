@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-12T12:55:32.708Z",
+  "updatedAt": "2026-12-12T14:56:48.027Z",
   "sources": {
     "palandoken": "err: page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.ejder3200.com/merkez/lok-01/canli-bilgi?tab=pistes\", waiting until \"networkidle\"\n",
     "erciyes": "ok (41)"
@@ -23,9 +23,9 @@
       "e-7a": "closed",
       "e-8": "closed",
       "e-9": "closed",
-      "e-10": "open",
+      "e-10": "closed",
       "e-10a": "closed",
-      "e-11": "open",
+      "e-11": "closed",
       "e-11a": "closed",
       "e-12": "closed",
       "e-13": "open",
@@ -39,12 +39,12 @@
       "e-15c": "closed",
       "e-16": "closed",
       "e-16a": "closed",
-      "e-16b": "open",
+      "e-16b": "closed",
       "e-16c": "closed",
       "e-17": "closed",
       "e-18": "closed",
       "e-18a": "closed",
-      "e-19": "open",
+      "e-19": "closed",
       "e-19a": "closed",
       "e-19b": "closed"
     },
