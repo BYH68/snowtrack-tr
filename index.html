@@ -1224,8 +1224,9 @@
     function renderOsmLabelsOnly(geojson) {
       if (!osmLabelLayerGroup || !map) return;
       osmLabelLayerGroup.clearLayers();
-      if (!state.showLabels || !geojson || !Array.isArray(geojson.features)) return;
+      if (!state.showLabels || state.pisteLayerMode === 'hidden' || !geojson || !Array.isArray(geojson.features)) return;
 
+      const labelOpacity = state.pisteLayerMode === 'dim' ? 0.32 : 1;
       const zoom = map.getZoom();
       const placedCells = new Set();
       const cellScale = zoom >= 15 ? 450 : (zoom >= 14 ? 260 : 140);
@@ -1251,7 +1252,7 @@
         const distText = p.length_m >= 1000 ? `${(p.length_m / 1000).toFixed(2)} km` : `${p.length_m} m`;
         const icon = L.divIcon({
           className: 'piste-label-icon',
-          html: `<div class="piste-pill" style="background:${st.pillBg};">${text}</div>`,
+          html: `<div class="piste-pill" style="background:${st.pillBg};opacity:${labelOpacity};">${text}</div>`,
           iconSize: [0, 0]
         });
 
@@ -1282,7 +1283,7 @@
           const distText = p.length_m >= 1000 ? `${(p.length_m / 1000).toFixed(2)} km` : `${p.length_m} m`;
           const icon = L.divIcon({
             className: 'piste-label-icon',
-            html: `<div class="piste-pill piste-pill-lift">🚡 ${shortLift}</div>`,
+            html: `<div class="piste-pill piste-pill-lift" style="opacity:${labelOpacity};">🚡 ${shortLift}</div>`,
             iconSize: [0, 0]
           });
           L.marker(mid, { icon })
