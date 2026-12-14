@@ -212,6 +212,13 @@
             <span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
             <span>OSM pist çizgileri yükleniyor...</span>
           </div>
+          <div id="activeLapBanner" class="hidden absolute top-3 left-3 right-14 z-[410] bg-slate-950/95 border border-amber-400/60 text-white text-[11px] font-bold px-3 py-2 rounded-xl shadow-xl flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0"></span>
+              <span id="activeLapBannerText" class="truncate">Tur #1</span>
+            </div>
+            <button id="clearLapBannerBtn" type="button" class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white text-[10px] font-bold border border-slate-700 shrink-0 transition">✕ Kapat</button>
+          </div>
           <button id="expandMapBtn" type="button" class="absolute bottom-8 left-3 z-[400] bg-slate-900/95 hover:bg-slate-800 text-slate-200 border border-slate-700 px-2.5 py-2 rounded-xl shadow-lg active:scale-95 transition flex items-center gap-1.5 text-[11px] font-bold" title="Haritayı Büyüt / Küçült">
             <i data-lucide="maximize-2" class="w-3.5 h-3.5 text-sky-400"></i>
             <span id="expandMapLabel">Büyüt</span>
@@ -229,6 +236,7 @@
               <span id="osmStatusText">OpenStreetMap pist çizgileri hazırlanıyor...</span>
             </div>
             <div class="flex items-center gap-1.5 flex-wrap">
+              <button id="togglePistesBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition">Pistler: Açık</button>
               <button id="toggleLabelsBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition">Etiketler: Açık</button>
               <button id="toggleLiftsBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition">Liftler: Açık</button>
               <button id="reloadOsmBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition">Yenile</button>
@@ -709,6 +717,7 @@
       pisteStatuses: {},
       mapLayer: 'topo',
       showLifts: true,
+      pisteLayerMode: 'full', // 'full' | 'dim' | 'hidden'
       showLabels: true,
       mapExpanded: false,
       sharingEnabled: true,
@@ -752,7 +761,10 @@
     let resortMarker = null;
     let userMarker = null;
     let trackPolyline = null;
+    let selectedRunOutline = null;
     let selectedRunPolyline = null;
+    let selectedRunMarkersLayer = null;
+    let prevPisteModeBeforeLap = null;
     let isMapZooming = false;
     let pendingZoomFlush = false;
     let lastUserPinKey = '';
@@ -1139,7 +1151,9 @@
       });
       groupMarkersLayer = L.layerGroup().addTo(map);
       trackPolyline = L.polyline([], { color: '#38bdf8', weight: 4, opacity: 0.9 }).addTo(map);
-      selectedRunPolyline = L.polyline([], { color: '#f59e0b', weight: 5, opacity: 0.95 }).addTo(map);
+      selectedRunOutline = L.polyline([], { color: '#020617', weight: 9, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+      selectedRunPolyline = L.polyline([], { color: '#fbbf24', weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+      selectedRunMarkersLayer = L.layerGroup().addTo(map);
       updateMapResort(resort, false);
     }
 
@@ -1333,50 +1347,55 @@
       pisteCount = pisteFeatures.length;
       liftCount = liftFeatures.length;
 
-      // Siyah pistlerin haritada net görünmesi için beyaz dış kontur + ana çizgi
-      L.geoJSON({ type: 'FeatureCollection', features: pisteFeatures }, {
-        style: f => {
-          const st = getPisteStyle(f.properties.difficulty);
-          return {
-            color: st.outline || '#020617',
-            weight: st.weight + 2.5,
-            opacity: st.outline ? 0.85 : 0.45,
-            lineCap: 'round'
-          };
-        },
-        interactive: false
-      }).addTo(osmPisteLayerGroup);
+      const isDim = state.pisteLayerMode === 'dim';
+      const isHidden = state.pisteLayerMode === 'hidden';
 
-      L.geoJSON({ type: 'FeatureCollection', features: pisteFeatures }, {
-        style: f => {
-          const st = getPisteStyle(f.properties.difficulty);
-          return {
-            color: st.color,
-            weight: st.weight,
-            opacity: 0.95,
-            lineCap: 'round'
-          };
-        },
-        onEachFeature: (feature, layer) => {
-          const p = feature.properties;
-          const st = getPisteStyle(p.difficulty);
-          const distText = p.length_m >= 1000 ? `${(p.length_m / 1000).toFixed(2)} km` : `${p.length_m} m`;
-          layer.bindPopup(
-            `<div style="font-family:Inter,sans-serif;min-width:150px;">
-              <div style="font-weight:700;font-size:13px;color:#0f172a;">${p.name}</div>
-              <div style="font-size:11px;color:#475569;margin-top:2px;">Zorluk: <b>${st.label}</b></div>
-              <div style="font-size:11px;color:#0284c7;margin-top:2px;">OSM Çizgi Uzunluğu: <b>${distText}</b></div>
-            </div>`
-          );
-        }
-      }).addTo(osmPisteLayerGroup);
+      if (!isHidden) {
+        // Siyah pistlerin haritada net görünmesi için beyaz dış kontur + ana çizgi
+        L.geoJSON({ type: 'FeatureCollection', features: pisteFeatures }, {
+          style: f => {
+            const st = getPisteStyle(f.properties.difficulty);
+            return {
+              color: st.outline || '#020617',
+              weight: isDim ? st.weight + 1 : st.weight + 2.5,
+              opacity: isDim ? 0.12 : (st.outline ? 0.85 : 0.45),
+              lineCap: 'round'
+            };
+          },
+          interactive: false
+        }).addTo(osmPisteLayerGroup);
+
+        L.geoJSON({ type: 'FeatureCollection', features: pisteFeatures }, {
+          style: f => {
+            const st = getPisteStyle(f.properties.difficulty);
+            return {
+              color: st.color,
+              weight: isDim ? Math.max(2, st.weight - 1) : st.weight,
+              opacity: isDim ? 0.22 : 0.95,
+              lineCap: 'round'
+            };
+          },
+          onEachFeature: (feature, layer) => {
+            const p = feature.properties;
+            const st = getPisteStyle(p.difficulty);
+            const distText = p.length_m >= 1000 ? `${(p.length_m / 1000).toFixed(2)} km` : `${p.length_m} m`;
+            layer.bindPopup(
+              `<div style="font-family:Inter,sans-serif;min-width:150px;">
+                <div style="font-weight:700;font-size:13px;color:#0f172a;">${p.name}</div>
+                <div style="font-size:11px;color:#475569;margin-top:2px;">Zorluk: <b>${st.label}</b></div>
+                <div style="font-size:11px;color:#0284c7;margin-top:2px;">OSM Çizgi Uzunluğu: <b>${distText}</b></div>
+              </div>`
+            );
+          }
+        }).addTo(osmPisteLayerGroup);
+      }
 
       L.geoJSON({ type: 'FeatureCollection', features: liftFeatures }, {
         style: {
           color: '#e2e8f0',
           weight: 2,
           dashArray: '6, 6',
-          opacity: 0.85
+          opacity: isDim ? 0.25 : 0.85
         },
         onEachFeature: (feature, layer) => {
           const p = feature.properties;
@@ -2194,7 +2213,7 @@
         t.currentRun = null;
         t.completedRuns = [];
         if (trackPolyline) trackPolyline.setLatLngs([]);
-        if (selectedRunPolyline) selectedRunPolyline.setLatLngs([]);
+        clearHighlightedLap();
       } else {
         t.paused = false;
         t.segmentStartMs = Date.now();
@@ -2364,6 +2383,40 @@
       renderRunHistory();
     }
 
+    function updatePisteLayerModeUI() {
+      const btn = document.getElementById('togglePistesBtn');
+      if (!btn) return;
+      if (state.pisteLayerMode === 'full') {
+        btn.textContent = 'Pistler: Açık';
+        btn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition';
+      } else if (state.pisteLayerMode === 'dim') {
+        btn.textContent = 'Pistler: Soluk';
+        btn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35 hover:bg-amber-500/25 transition';
+      } else {
+        btn.textContent = 'Pistler: Gizli';
+        btn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-700 transition';
+      }
+      const resort = getSelectedResort();
+      if (osmGeoJsonCache[resort.id]) {
+        renderOsmGeoJson(osmGeoJsonCache[resort.id], resort.name);
+      }
+      if (selectedRunOutline) selectedRunOutline.bringToFront();
+      if (selectedRunPolyline) selectedRunPolyline.bringToFront();
+    }
+
+    function clearHighlightedLap() {
+      if (selectedRunOutline) selectedRunOutline.setLatLngs([]);
+      if (selectedRunPolyline) selectedRunPolyline.setLatLngs([]);
+      if (selectedRunMarkersLayer) selectedRunMarkersLayer.clearLayers();
+      const banner = document.getElementById('activeLapBanner');
+      if (banner) banner.classList.add('hidden');
+      if (prevPisteModeBeforeLap !== null) {
+        state.pisteLayerMode = prevPisteModeBeforeLap;
+        prevPisteModeBeforeLap = null;
+        updatePisteLayerModeUI();
+      }
+    }
+
     function highlightLapOnMap(runId, lapIndex) {
       const session = state.savedRuns.find(r => r.id === runId);
       if (!session || !Array.isArray(session.laps)) return;
@@ -2372,12 +2425,40 @@
         showToast('Bu tur için harita rotası bulunamadı.');
         return;
       }
+      if (prevPisteModeBeforeLap === null) {
+        prevPisteModeBeforeLap = state.pisteLayerMode;
+      }
+      state.pisteLayerMode = 'dim';
       switchTab('map');
       setTimeout(() => {
         if (!map || !selectedRunPolyline) return;
+        updatePisteLayerModeUI();
+        if (selectedRunOutline) {
+          selectedRunOutline.setLatLngs(lap.points);
+          selectedRunOutline.bringToFront();
+        }
         selectedRunPolyline.setLatLngs(lap.points);
-        map.fitBounds(selectedRunPolyline.getBounds(), { padding: [36, 36], maxZoom: 16 });
-        showToast(`Tur #${lap.index} haritada vurgulandı (${lap.distanceKm} km · Maks ${lap.maxSpeedKmh} km/s)`);
+        selectedRunPolyline.bringToFront();
+
+        if (selectedRunMarkersLayer) {
+          selectedRunMarkersLayer.clearLayers();
+          const startPt = lap.points[0];
+          const endPt = lap.points[lap.points.length - 1];
+          L.circleMarker(startPt, { radius: 7, fillColor: '#10b981', color: '#ffffff', weight: 2.5, fillOpacity: 1 })
+            .bindTooltip('Başlangıç', { direction: 'top', offset: [0, -6] })
+            .addTo(selectedRunMarkersLayer);
+          L.circleMarker(endPt, { radius: 7, fillColor: '#ef4444', color: '#ffffff', weight: 2.5, fillOpacity: 1 })
+            .bindTooltip('Bitiş', { direction: 'top', offset: [0, -6] })
+            .addTo(selectedRunMarkersLayer);
+        }
+
+        const banner = document.getElementById('activeLapBanner');
+        const bannerText = document.getElementById('activeLapBannerText');
+        if (banner && bannerText) {
+          bannerText.textContent = `Tur #${lap.index} · ${Number(lap.distanceKm).toFixed(2)} km · Maks ${Number(lap.maxSpeedKmh).toFixed(1)} km/s`;
+          banner.classList.remove('hidden');
+        }
+        map.fitBounds(selectedRunPolyline.getBounds(), { padding: [46, 46], maxZoom: 16 });
       }, 150);
     }
 
@@ -3014,6 +3095,19 @@ Harita: ${mapsUrl}`;
         setTimeout(() => { if (map) map.invalidateSize(); }, 320);
       });
 
+      document.getElementById('togglePistesBtn').addEventListener('click', () => {
+        const order = ['full', 'dim', 'hidden'];
+        const nextIdx = (order.indexOf(state.pisteLayerMode) + 1) % order.length;
+        state.pisteLayerMode = order[nextIdx];
+        prevPisteModeBeforeLap = null;
+        updatePisteLayerModeUI();
+      });
+
+      const clearLapBtn = document.getElementById('clearLapBannerBtn');
+      if (clearLapBtn) {
+        clearLapBtn.addEventListener('click', () => clearHighlightedLap());
+      }
+
       document.getElementById('toggleLabelsBtn').addEventListener('click', () => {
         state.showLabels = !state.showLabels;
         const btn = document.getElementById('toggleLabelsBtn');
@@ -3094,7 +3188,7 @@ Harita: ${mapsUrl}`;
       document.getElementById('clearHistoryBtn').addEventListener('click', () => {
         state.savedRuns = [];
         state.expandedRunIds = {};
-        if (selectedRunPolyline) selectedRunPolyline.setLatLngs([]);
+        clearHighlightedLap();
         persistSavedRuns();
         renderRunHistory();
         showToast('Sürüş geçmişi temizlendi.');
