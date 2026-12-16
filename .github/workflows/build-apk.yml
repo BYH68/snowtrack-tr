@@ -28,6 +28,7 @@ jobs:
           mkdir -p www
           cp index.html www/index.html
           if [ -d "data" ]; then cp -r data www/data; fi
+          if [ -f "icon.png" ]; then cp icon.png www/icon.png; fi
 
       - name: Capacitor ve eklentileri kur
         run: |
@@ -442,6 +443,44 @@ jobs:
               f.write(man)
           print('Native Android servis basariyla eklendi!')
           PY
+
+      - name: Uygulama ikonunu uygula
+        run: |
+          if [ -f "icon.png" ]; then
+            python3 -m pip install pillow --quiet
+            python3 - << 'PY'
+          import os
+          from PIL import Image
+
+          src = Image.open('icon.png').convert('RGBA')
+          res = 'android/app/src/main/res'
+          sizes = {'mipmap-mdpi': 48, 'mipmap-hdpi': 72, 'mipmap-xhdpi': 96, 'mipmap-xxhdpi': 144, 'mipmap-xxxhdpi': 192}
+          fg_sizes = {'mipmap-mdpi': 108, 'mipmap-hdpi': 162, 'mipmap-xhdpi': 216, 'mipmap-xxhdpi': 324, 'mipmap-xxxhdpi': 432}
+
+          for folder, sz in sizes.items():
+              d = os.path.join(res, folder)
+              os.makedirs(d, exist_ok=True)
+              resized = src.resize((sz, sz), Image.LANCZOS)
+              resized.save(os.path.join(d, 'ic_launcher.png'))
+              resized.save(os.path.join(d, 'ic_launcher_round.png'))
+
+          for folder, sz in fg_sizes.items():
+              d = os.path.join(res, folder)
+              os.makedirs(d, exist_ok=True)
+              canvas = Image.new('RGBA', (sz, sz), (2, 6, 23, 255))
+              inner = int(sz * 0.72)
+              pad = (sz - inner) // 2
+              fg = src.resize((inner, inner), Image.LANCZOS)
+              canvas.paste(fg, (pad, pad), fg)
+              canvas.save(os.path.join(d, 'ic_launcher_foreground.png'))
+
+          bg_xml = os.path.join(res, 'values', 'ic_launcher_background.xml')
+          os.makedirs(os.path.dirname(bg_xml), exist_ok=True)
+          with open(bg_xml, 'w', encoding='utf-8') as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#020617</color>\n</resources>\n')
+          print('Android ikonlari olusturuldu!')
+          PY
+          fi
 
       - name: Debug APK derle
         run: |
