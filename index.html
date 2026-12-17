@@ -127,7 +127,7 @@
         </div>
         <div class="min-w-0">
           <h1 class="text-base font-bold tracking-tight text-white leading-tight truncate">SnowTrack TR</h1>
-          <p id="headerStatus" class="text-[11px] text-sky-400 font-medium truncate">Prototip v1 · Hazır</p>
+          <p id="headerStatus" class="text-[11px] text-sky-400 font-medium truncate">Snowboard Harita &amp; GPS</p>
         </div>
       </div>
 
@@ -302,15 +302,6 @@
 
     <!-- ===================== SEKME 2: KAYIŞ (GPS) ===================== -->
     <section id="tab-ride" class="hidden space-y-4">
-      <!-- Mod Seçici: Gerçek GPS / Evden Simülasyon -->
-      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between gap-2">
-        <div class="text-xs text-slate-300 font-medium">Veri Kaynağı:</div>
-        <div class="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
-          <button id="modeGpsBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition">Gerçek GPS</button>
-          <button id="modeSimBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">Simülasyon (Evden Test)</button>
-        </div>
-      </div>
-
       <!-- Büyük Hız Göstergesi & Metrikler -->
       <div class="bg-gradient-to-b from-slate-900 to-slate-900/70 border border-slate-800 rounded-3xl p-5 text-center space-y-5">
         <div>
@@ -325,7 +316,7 @@
             <span id="metricSpeed" class="text-6xl font-extrabold tracking-tight text-white tabular-nums">0.0</span>
             <span class="text-base font-semibold text-sky-400">km/s</span>
           </div>
-          <p id="rideSourceHint" class="text-[11px] text-slate-400 mt-1">Gerçek GPS modu: Başlat'a dokununca konum izni istenir.</p>
+          <p id="rideSourceHint" class="text-[11px] text-slate-400 mt-1">GPS Kayıt: Başlat'a dokununca konum izni istenir.</p>
         </div>
 
         <div class="grid grid-cols-3 gap-2.5">
@@ -390,7 +381,7 @@
           <button id="clearHistoryBtn" type="button" class="hidden text-xs text-slate-400 hover:text-rose-400 transition">Temizle</button>
         </div>
         <div id="runHistoryList" class="space-y-2">
-          <p class="text-xs text-slate-400 py-3 text-center">Henüz tamamlanmış sürüş yok. Simülasyon veya GPS ile bir sürüş başlatıp bitirdiğinde burada listelenir.</p>
+          <p class="text-xs text-slate-400 py-3 text-center">Henüz tamamlanmış sürüş yok. GPS ile bir sürüş başlatıp bitirdiğinde burada listelenir.</p>
         </div>
       </div>
     </section>
@@ -938,7 +929,6 @@
     }
     let speedChart = null;
     let timerInterval = null;
-    let simInterval = null;
     let geoWatchId = null;
     let toastTimer = null;
 
@@ -1094,11 +1084,7 @@
               updateTrackingUI();
             }
           }, 1000);
-          if (t.mode === 'sim') {
-            startSimulationLoop();
-          } else {
-            startRealGpsWatch();
-          }
+          startRealGpsWatch();
         }
         showToast('Önceki aktif kayış kaldığı yerden devam ettirildi!');
       } catch (e) {}
@@ -1867,7 +1853,7 @@
       speedChart.update('none');
     }
 
-    // ===================== GPS & SİMÜLASYON KAYIT MOTORU =====================
+    // ===================== GPS KAYIT MOTORU =====================
     function formatClockTime(ms) {
       return new Date(ms).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
     }
@@ -1968,9 +1954,8 @@
 
       const endMs = Math.max(cr.startTimeMs + 1000, endMsOverride || Date.now());
       const durationSec = Math.max(1, Math.round((endMs - cr.startTimeMs) / 1000));
-      const isSim = t.mode === 'sim';
-      const minDistKm = isSim ? 0.05 : 0.12;
-      const valid = cr.distanceKm >= minDistKm || (durationSec >= (isSim ? 8 : 20) && cr.maxSpeedKmh >= 14);
+      const minDistKm = 0.12;
+      const valid = cr.distanceKm >= minDistKm || (durationSec >= 20 && cr.maxSpeedKmh >= 14);
       if (!valid) return;
 
       const rawAvg = durationSec > 0 ? (cr.distanceKm / (durationSec / 3600)) : 0;
@@ -2004,13 +1989,12 @@
 
     function updateAutoRunSegmentation(lat, lng, speedKmh, segKm, altM, nowMs) {
       const t = state.tracking;
-      const isSim = t.mode === 'sim';
 
       // Son 25 saniyelik irtifa penceresini tut (teleferik çıkışı vs pist inişi ayrımı)
       let altDelta = null;
       if (typeof altM === 'number' && Number.isFinite(altM)) {
         t.altWindow.push({ t: nowMs, alt: altM });
-        const windowMs = isSim ? 6000 : 25000;
+        const windowMs = 25000;
         while (t.altWindow.length > 2 && nowMs - t.altWindow[0].t > windowMs) {
           t.altWindow.shift();
         }
@@ -2019,10 +2003,10 @@
         }
       }
 
-      const climbThreshold = isSim ? 12 : 18;
+      const climbThreshold = 18;
       const isClimbingLift = altDelta !== null && altDelta >= climbThreshold && speedKmh >= 3.5 && speedKmh <= 25;
       const isStoppedOrQueue = speedKmh < 4.5;
-      const isSkiSpeed = speedKmh >= (isSim ? 9 : 10) && !isClimbingLift && (altDelta === null || altDelta <= 8);
+      const isSkiSpeed = speedKmh >= 10 && !isClimbingLift && (altDelta === null || altDelta <= 8);
 
       if (t.currentRun) {
         const cr = t.currentRun;
@@ -2037,7 +2021,7 @@
 
         if (isStoppedOrQueue) {
           if (!t.idleSinceMs) t.idleSinceMs = nowMs;
-          const idleLimitMs = isSim ? 4500 : 120000;
+          const idleLimitMs = 120000;
           if (nowMs - t.idleSinceMs >= idleLimitMs) {
             // 2 dk bekleme doldu → iniş turunu durmanın başladığı anda kapat (son 2 dk duraksamayı sil)
             finalizeCurrentRun(t.idleSinceMs);
@@ -2076,7 +2060,7 @@
 
       if (isSkiSpeed) {
         t.movingStreak += 1;
-        const neededStreak = isSim ? 2 : 3;
+        const neededStreak = 3;
         if (t.movingStreak >= neededStreak) {
           const nextIdx = t.completedRuns.length + 1;
           t.currentRun = {
@@ -2130,7 +2114,7 @@
         startBtn.classList.add('hidden');
         pauseBtn.classList.remove('hidden');
         stopBtn.classList.remove('hidden');
-        setGpsBadge(t.mode === 'sim' ? 'Simülasyon' : 'GPS Aktif', 'bg-emerald-400');
+        setGpsBadge('GPS Aktif', 'bg-emerald-400');
       }
       updateLivePhaseUI();
       renderLiveRunsPanel();
@@ -2234,12 +2218,7 @@
         }
       }, 1000);
 
-      if (t.mode === 'sim') {
-        startSimulationLoop();
-        showToast('Simülasyon başlatıldı — pist inişi, bekleme ve teleferik döngüsü canlandırılıyor.');
-      } else {
-        startRealGpsWatch();
-      }
+      startRealGpsWatch();
       persistActiveRide(true);
       updateTrackingUI();
     }
@@ -2258,9 +2237,7 @@
         return;
       }
       if (!navigator.geolocation) {
-        showToast('Tarayıcı GPS desteklemiyor; Simülasyon moduna geçiliyor.');
-        setTrackingMode('sim');
-        startSimulationLoop();
+        showToast('Bu cihaz veya tarayıcı GPS konumunu desteklemiyor.');
         return;
       }
       if (geoWatchId !== null) navigator.geolocation.clearWatch(geoWatchId);
@@ -2272,51 +2249,10 @@
           recordPoint(latitude, longitude, speed !== null ? speed : 0, altM);
         },
         () => {
-          showToast('GPS sinyali alınamadı. Evden test için Simülasyon modunu seçebilirsin.');
+          showToast('GPS sinyali alınamadı. Açık alanda konum izninin açık olduğundan emin ol.');
         },
         { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
       );
-    }
-
-    function startSimulationLoop() {
-      clearInterval(simInterval);
-      const resort = getSelectedResort();
-      let simLat = state.tracking.pathCoords.length ? state.tracking.lastCoord[0] : resort.coords[0];
-      let simLng = state.tracking.pathCoords.length ? state.tracking.lastCoord[1] : resort.coords[1];
-      let simAlt = 2680;
-      let step = 0;
-
-      simInterval = setInterval(() => {
-        if (!state.tracking.active || state.tracking.paused) return;
-        step += 1;
-        // 36 saniyelik gerçekçi dağ döngüsü:
-        // 1-14s: Pist İnişi | 15-21s: Teleferik Sırası | 22-36s: Teleferik Çıkışı → tekrar Yeni Tur!
-        const phaseStep = ((step - 1) % 36) + 1;
-        const cycleNum = Math.floor((step - 1) / 36);
-        let speedKmh = 0;
-
-        if (phaseStep <= 14) {
-          // Pist inişi (her turda biraz farklı hız profili)
-          speedKmh = 26 + (cycleNum % 2) * 5 + Math.sin(phaseStep * 0.55) * 12 + (Math.random() * 5);
-          const speedMs = speedKmh / 3.6;
-          simLat -= (speedMs / 111320);
-          simLng += (Math.sin(phaseStep * 0.6) * 0.00007) + 0.00004;
-          simAlt = Math.max(2250, simAlt - 14);
-          recordPoint(simLat, simLng, speedMs, simAlt);
-        } else if (phaseStep <= 21) {
-          // Teleferik sırası / bekleme
-          speedKmh = Math.random() * 1.5;
-          recordPoint(simLat, simLng, speedKmh / 3.6, simAlt);
-        } else {
-          // Teleferik çıkışı (kuzeybatıya geri tırmanış)
-          speedKmh = 15 + (Math.random() * 1.5);
-          const speedMs = speedKmh / 3.6;
-          simLat += (speedMs / 111320) * 0.92;
-          simLng -= 0.000035;
-          simAlt = Math.min(2680, simAlt + 13);
-          recordPoint(simLat, simLng, speedMs, simAlt);
-        }
-      }, 1000);
     }
 
     function pauseTracking() {
@@ -2336,7 +2272,6 @@
 
     function stopAndSaveTracking() {
       clearInterval(timerInterval);
-      clearInterval(simInterval);
       if (geoWatchId !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(geoWatchId);
         geoWatchId = null;
@@ -2357,7 +2292,7 @@
           id: Date.now(),
           resort: getSelectedResort().name.replace(' Kayak Merkezi', ''),
           date: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
-          mode: t.mode === 'sim' ? 'Simülasyon' : 'GPS',
+          mode: 'GPS',
           duration: formatDuration(t.elapsedSec),
           distanceKm: t.distanceKm.toFixed(2),
           skiDistanceKm: skiDist.toFixed(2),
@@ -2474,7 +2409,7 @@
       const clearBtn = document.getElementById('clearHistoryBtn');
       if (!state.savedRuns.length) {
         clearBtn.classList.add('hidden');
-        container.innerHTML = `<p class="text-xs text-slate-400 py-3 text-center">Henüz tamamlanmış sürüş yok. Simülasyon veya GPS ile bir sürüş başlatıp bitirdiğinde burada listelenir.</p>`;
+        container.innerHTML = `<p class="text-xs text-slate-400 py-3 text-center">Henüz tamamlanmış sürüş yok. GPS ile bir sürüş başlatıp bitirdiğinde burada listelenir.</p>`;
         return;
       }
       clearBtn.classList.remove('hidden');
@@ -2531,27 +2466,6 @@
           </div>
         `;
       }).join('');
-    }
-
-    function setTrackingMode(mode) {
-      if (state.tracking.active) {
-        showToast('Mod değiştirmek için önce mevcut kayışı bitirin.');
-        return;
-      }
-      state.tracking.mode = mode;
-      const gpsBtn = document.getElementById('modeGpsBtn');
-      const simBtn = document.getElementById('modeSimBtn');
-      const hint = document.getElementById('rideSourceHint');
-
-      if (mode === 'gps') {
-        gpsBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition';
-        simBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
-        hint.textContent = "Gerçek GPS modu: Başlat'a dokununca konum izni istenir.";
-      } else {
-        simBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition';
-        gpsBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
-        hint.textContent = 'Simülasyon modu: Evden hız, mesafe ve harita rotasını canlı test edebilirsin.';
-      }
     }
 
     // ===================== GRUP & SOS =====================
@@ -3186,8 +3100,6 @@ Harita: ${mapsUrl}`;
         showToast(`${resort.id}.geojson indirildi! GitHub data/ klasörüne yükleyebilirsin.`);
       });
 
-      document.getElementById('modeGpsBtn').addEventListener('click', () => setTrackingMode('gps'));
-      document.getElementById('modeSimBtn').addEventListener('click', () => setTrackingMode('sim'));
       document.getElementById('startRideBtn').addEventListener('click', startTracking);
       document.getElementById('pauseRideBtn').addEventListener('click', pauseTracking);
       document.getElementById('stopRideBtn').addEventListener('click', stopAndSaveTracking);
