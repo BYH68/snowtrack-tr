@@ -1,4 +1,4 @@
-name: Pist Durumlarini Guncelle
+name: Update Piste Status
 
 on:
   schedule:
@@ -9,157 +9,295 @@ permissions:
   contents: write
 
 jobs:
-  fetch-status:
+  update-status:
     runs-on: ubuntu-latest
     steps:
-      - name: Depoyu cek
+      - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Node.js kur
-        uses: actions/setup-node@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
-          node-version: 20
+          python-version: '3.11'
 
-      - name: Playwright Chromium kur
+      - name: Install Playwright & Chromium
         run: |
-          npm init -y >/dev/null 2>&1
-          npm install playwright >/dev/null 2>&1
-          npx playwright install chromium
+          pip install playwright
+          playwright install chromium
 
-      - name: Canli pist durumlarini tarayici ile cek
+      - name: Fetch live piste statuses (Erciyes, Palandoken, Davraz)
         run: |
-          node - << 'JS'
-          const fs = require('fs');
-          const { chromium } = require('playwright');
+          python3 - << 'PYEOF'
+          import json
+          import os
+          import re
+          from datetime import datetime, timezone
+          from playwright.sync_api import sync_playwright
 
-          const norm = (s) => String(s || '')
-            .replace(/İ/g, 'i').replace(/I/g, 'i').toLowerCase()
-            .replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i')
-            .replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u')
-            .replace(/\s+/g, ' ').trim();
+          OUTPUT_PATH = "data/piste-status.json"
 
-          const detectStatus = (txt) => {
-            const t = norm(txt);
-            if (/\bkapali\b|\bbakimda\b/.test(t) && !/\bacik\b/.test(t)) return 'closed';
-            if (/\bacik\b/.test(t) && !/\bkapali\b/.test(t)) return 'open';
-            const lastAcik = t.lastIndexOf('acik');
-            const lastKapali = Math.max(t.lastIndexOf('kapali'), t.lastIndexOf('bakimda'));
-            if (lastAcik === -1 && lastKapali === -1) return null;
-            return lastAcik > lastKapali ? 'open' : 'closed';
-          };
+          def norm(text: str) -> str:
+              if not text:
+                  return ""
+              tr_map = str.maketrans("çğıöşüÇĞİÖŞÜİ", "cgiosucgiosui")
+              s = text.translate(tr_map).lower()
+              s = re.sub(r"\s+", " ", s).strip()
+              return s
 
-          const ERC_IDS = [
-            '1','1a','1b','2','2a','2b','3','3a','3b','4','5','6','6a','7','7a','8','9',
-            '10','10a','11','11a','12','13','13a','13b','14','14a','15','15a','15b','15c',
-            '16','16a','16b','16c','17','18','18a','19','19a','19b'
-          ];
+          def parse_status_text(text: str):
+              t = norm(text)
+              if not t:
+                  return None
+              has_open = bool(re.search(r"\b(acik|open|aktif|calisiyor)\b", t))
+              has_closed = bool(re.search(r"\b(kapali|closed|pasif|bakimda)\b", t))
+              if has_open and not has_closed:
+                  return "open"
+              if has_closed and not has_open:
+                  return "closed"
+              if has_open and has_closed:
+                  return "open" if t.rfind("acik") > t.rfind("kapali") else "closed"
+              return None
 
-          const PAL_MAP = {
-            'p-1a': ['[1a]', 'ejder'], 'p-4a': ['[4a]', 'kizilgecit'], 'p-4d': ['[4d]', 'geyik kaya'],
-            'p-1b': ['[1b]', 'kuzey'], 'p-4b': ['[4b]', 'egerli'], 'p-2': ['[2]', 'kapikaya'],
-            'p-5b': ['[5b]', 'cifte sivri'], 'p-14': ['[14]', 'yusufun dere'], 'p-4e': ['[4e]', 'sanli asker'],
-            'p-4c': ['[4c]', 'dadas'], 'p-kirkg': ['kirkgoze'], 'p-3': ['[3]', 'viransehir'],
-            'p-7a': ['[7a]', 'kardelen'], 'p-7b': ['[7b]', 'boz yokus'], 'p-9': ['[9]', 'vadi'],
-            'p-13a': ['[13a]', 'derebogazi'], 'p-6a': ['[6a]', 'murat dedeman'], 'p-8': ['[8]', 'boran'],
-            'p-13d': ['[13d]', 'vilayetler'], 'p-13b': ['[13b]'], 'p-13c': ['[13c]'],
-            'p-6b': ['[6b]', 'gelincik'], 'p-12b': ['[12b]', 'kirkdegirmen'], 'p-carik': ['carik yirtan'],
-            'p-11': ['[11]', 'firtina'], 'p-3a': ['[3a]', 'pist 3a'], 'p-3b': ['[3b]', 'pist 3b'],
-            'p-5a': ['[5a]', 'pist 5a'], 'p-5c': ['[5c]', 'pist 5c'], 'p-15a': ['[15a]', 'pist 15a'],
-            'p-15b': ['[15b]', 'pist 15b'], 'p-baglanti': ['baglanti yolu'],
-            'p-snowpark': ['snowpark'], 'p-halfpipe': ['halfpipe'], 'p-moguls': ['moguls'],
-            'p-speed': ['speed slope'], 'p-s35': ['s-35', 'sway-1'], 'p-s36': ['s-36', 'sway-2'],
-            'p-s37': ['s-37', 'sway-3'], 'p-s38': ['s-38', 'sway-4'], 'p-s39': ['s-39', 'sway-5a'],
-            'p-s40': ['s-40', 'sway-5b'], 'p-s41': ['s-41', 'sway-6'], 'p-s42': ['s-42', 'sway-7'],
-            'p-s43': ['s-43', 'sway-8'], 'p-s44': ['s-44', 'acemi'], 'p-s45': ['s-45', 'olimpiyat'],
-            'p-s46': ['s-46', 'kanyon'], 'p-s47': ['s-47', 'zor tepe'], 'p-s48': ['s-48', 'tavsanli']
-          };
+          # ---- 1. ERCIYES ----
+          ERCIYES_IDS = [
+              "e-1", "e-1a", "e-1b", "e-2", "e-2a", "e-2b", "e-3", "e-3a", "e-3b",
+              "e-4", "e-5", "e-6", "e-6a", "e-7", "e-7a", "e-8", "e-9", "e-10",
+              "e-10a", "e-11", "e-11a", "e-12", "e-13", "e-13a", "e-13b", "e-14",
+              "e-14a", "e-15", "e-15a", "e-15b", "e-15c", "e-16", "e-16a", "e-16b",
+              "e-16c", "e-17", "e-18", "e-18a", "e-19", "e-19a", "e-19b"
+          ]
+          ERCIYES_CODES = {pid.replace("e-", ""): pid for pid in ERCIYES_IDS}
 
-          (async () => {
-            const browser = await chromium.launch({ headless: true });
-            const page = await browser.newPage({
-              userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36'
-            });
-            const result = {
-              updatedAt: new Date().toISOString(),
-              sources: {},
-              statuses: { erciyes: {}, palandoken: {} }
-            };
+          def fetch_erciyes(page):
+              url = "https://www.kayserierciyes.com.tr/pist-ve-teleferik-bilgisi"
+              page.goto(url, wait_until="networkidle", timeout=60000)
+              page.wait_for_timeout(2000)
+              result = {}
 
-            // 1. Palandoken (Ejder3200 Canli Bilgi - Pistler sekmesi)
-            try {
-              await page.goto('https://www.ejder3200.com/merkez/lok-01/canli-bilgi?tab=pistes', {
-                waitUntil: 'networkidle',
-                timeout: 45000
-              });
-              await page.waitForTimeout(3000);
-              const blocks = await page.evaluate(() => {
-                const els = Array.from(document.querySelectorAll('tr, li, div, article'));
-                return els
-                  .map(el => (el.innerText || '').trim())
-                  .filter(t => t.length >= 6 && t.length <= 220 && /Açık|Kapalı|Bakımda/i.test(t));
-              });
-              // En kisa/spesifik kartlardan basla
-              blocks.sort((a, b) => a.length - b.length);
-              for (const [pid, keys] of Object.entries(PAL_MAP)) {
-                for (const b of blocks) {
-                  const nb = norm(b);
-                  if (keys.some(k => nb.includes(k))) {
-                    const st = detectStatus(b);
-                    if (st) {
-                      result.statuses.palandoken[pid] = st;
-                      break;
-                    }
-                  }
-                }
-              }
-              result.sources.palandoken = `ok (${Object.keys(result.statuses.palandoken).length})`;
-            } catch (e) {
-              result.sources.palandoken = `err: ${e.message}`;
-            }
+              rows = page.locator("tr").all()
+              for row in rows:
+                  txt = row.inner_text()
+                  st = parse_status_text(txt)
+                  if not st:
+                      continue
+                  t = norm(txt)
+                  m = re.search(r"\b(?:pist\s*)?(\d{1,2}[abc]?)\b", t)
+                  if m and m.group(1) in ERCIYES_CODES:
+                      result[ERCIYES_CODES[m.group(1)]] = st
 
-            // 2. Erciyes
-            try {
-              await page.goto('https://www.kayserierciyes.com.tr/pist-ve-teleferik-bilgisi', {
-                waitUntil: 'networkidle',
-                timeout: 45000
-              });
-              await page.waitForTimeout(2500);
-              const blocks = await page.evaluate(() => {
-                const els = Array.from(document.querySelectorAll('tr, li, div'));
-                return els
-                  .map(el => (el.innerText || '').trim())
-                  .filter(t => t.length >= 4 && t.length <= 220 && /Açık|Kapalı|Bakımda/i.test(t));
-              });
-              blocks.sort((a, b) => a.length - b.length);
-              for (const code of ERC_IDS) {
-                const re = new RegExp(`(?:pist\\s*${code}|\\b${code}\\b)`, 'i');
-                for (const b of blocks) {
-                  const nb = norm(b);
-                  if (re.test(nb)) {
-                    const st = detectStatus(b);
-                    if (st) {
-                      result.statuses.erciyes[`e-${code}`] = st;
-                      break;
-                    }
-                  }
-                }
-              }
-              result.sources.erciyes = `ok (${Object.keys(result.statuses.erciyes).length})`;
-            } catch (e) {
-              result.sources.erciyes = `err: ${e.message}`;
-            }
+              if not result:
+                  body = page.inner_text("body")
+                  for line in body.splitlines():
+                      st = parse_status_text(line)
+                      if not st:
+                          continue
+                      t = norm(line)
+                      m = re.search(r"\b(?:pist\s*)?(\d{1,2}[abc]?)\b", t)
+                      if m and m.group(1) in ERCIYES_CODES:
+                          result[ERCIYES_CODES[m.group(1)]] = st
+              return result
 
-            await browser.close();
-            fs.mkdirSync('data', { recursive: true });
-            fs.writeFileSync('data/piste-status.json', JSON.stringify(result, null, 2));
-            console.log(JSON.stringify(result.sources));
-          })();
-          JS
+          # ---- 2. PALANDOKEN ----
+          PALANDOKEN_RULES = [
+              ("p-1a", ["1a", "ejder"]),
+              ("p-4a", ["4a", "kizilgecit"]),
+              ("p-4d", ["4d", "geyik kaya", "geyikkaya"]),
+              ("p-1b", ["1b", "kuzey"]),
+              ("p-4b", ["4b", "egerli"]),
+              ("p-2", ["kapikaya", "2 -", "2."]),
+              ("p-5b", ["5b", "cifte sivri", "ciftesivri"]),
+              ("p-14", ["yusufun dere", "yusufundere"]),
+              ("p-4e", ["4e", "sanli asker", "sanliasker"]),
+              ("p-4c", ["4c", "dadas"]),
+              ("p-kirkg", ["kirkgoze"]),
+              ("p-3", ["viransehir"]),
+              ("p-7a", ["7a", "kardelen"]),
+              ("p-7b", ["7b", "boz yokus", "bozyokus"]),
+              ("p-9", ["vadi"]),
+              ("p-13a", ["13a", "derebogazi"]),
+              ("p-6a", ["6a", "murat dedeman"]),
+              ("p-8", ["boran"]),
+              ("p-13d", ["13d"]),
+              ("p-13b", ["13b"]),
+              ("p-13c", ["13c"]),
+              ("p-6b", ["6b", "gelincik"]),
+              ("p-12b", ["12b", "kirkdegirmen"]),
+              ("p-carik", ["carik yirtan", "carikyirtan"]),
+              ("p-11", ["firtina"]),
+              ("p-3a", ["3a"]),
+              ("p-3b", ["3b"]),
+              ("p-5a", ["5a"]),
+              ("p-5c", ["5c"]),
+              ("p-15a", ["15a"]),
+              ("p-15b", ["15b"]),
+              ("p-baglanti", ["baglanti"]),
+              ("p-snowpark", ["snowpark", "slopestyle"]),
+              ("p-halfpipe", ["halfpipe"]),
+              ("p-moguls", ["moguls"]),
+              ("p-speed", ["speed slope", "speed"]),
+              ("p-s35", ["s-35", "sway-1", "sway 1"]),
+              ("p-s36", ["s-36", "sway-2", "sway 2"]),
+              ("p-s37", ["s-37", "sway-3", "sway 3"]),
+              ("p-s38", ["s-38", "sway-4", "sway 4"]),
+              ("p-s39", ["s-39", "sway-5a", "sway 5a"]),
+              ("p-s40", ["s-40", "sway-5b", "sway 5b"]),
+              ("p-s41", ["s-41", "sway-6", "sway 6"]),
+              ("p-s42", ["s-42", "sway-7", "sway 7"]),
+              ("p-s43", ["s-43", "sway-8", "sway 8"]),
+              ("p-s44", ["s-44", "acemi"]),
+              ("p-s45", ["s-45", "olimpiyat"]),
+              ("p-s46", ["s-46", "kanyon"]),
+              ("p-s47", ["s-47", "zor tepe", "zortepe"]),
+              ("p-s48", ["s-48", "tavsanli"]),
+          ]
 
-      - name: Degisiklik varsa kaydet
+          def match_palandoken(line_norm: str):
+              for pid, keys in PALANDOKEN_RULES:
+                  for k in keys:
+                      if re.search(rf"(?:^|\W){re.escape(k)}(?:$|\W)", line_norm):
+                          return pid
+              return None
+
+          def fetch_palandoken(page):
+              url = "https://www.ejder3200.com/merkez/lok-01/canli-bilgi?tab=pistes"
+              page.goto(url, wait_until="networkidle", timeout=60000)
+              page.wait_for_timeout(4000)
+              result = {}
+
+              blocks = page.locator("tr, [class*='row'], [class*='item'], [class*='card'], li").all()
+              for b in blocks:
+                  try:
+                      txt = b.inner_text(timeout=500)
+                  except Exception:
+                      continue
+                  if len(txt) > 250:
+                      continue
+                  st = parse_status_text(txt)
+                  if not st:
+                      continue
+                  pid = match_palandoken(norm(txt))
+                  if pid:
+                      result[pid] = st
+
+              if not result:
+                  lines = [l.strip() for l in page.inner_text("body").splitlines() if l.strip()]
+                  for i, line in enumerate(lines):
+                      chunk = " ".join(lines[i:i+3])
+                      st = parse_status_text(chunk)
+                      if not st:
+                          continue
+                      pid = match_palandoken(norm(line))
+                      if pid and pid not in result:
+                          result[pid] = st
+              return result
+
+          # ---- 3. DAVRAZ ----
+          def match_davraz(row_norm: str, first_cell_norm: str = ""):
+              if "egitim" in row_norm or "kizak" in row_norm:
+                  return "d-egitim"
+              m = re.search(r"\b(1[0-4]|[1-9])\s*nolu\s*pist\b", row_norm)
+              if m:
+                  return f"d-{m.group(1)}"
+              if re.fullmatch(r"(1[0-4]|[1-9])", first_cell_norm):
+                  return f"d-{first_cell_norm}"
+              return None
+
+          def fetch_davraz(page):
+              url = "https://davrazkayakmerkezi.org/pistler"
+              page.goto(url, wait_until="networkidle", timeout=60000)
+              page.wait_for_timeout(2500)
+              result = {}
+
+              rows = page.locator("tr").all()
+              for row in rows:
+                  try:
+                      cells = [c.inner_text(timeout=500).strip() for c in row.locator("td, th").all()]
+                  except Exception:
+                      continue
+                  if not cells:
+                      continue
+                  full_txt = " ".join(cells)
+                  st = parse_status_text(cells[-1]) or parse_status_text(full_txt)
+                  if not st:
+                      continue
+                  pid = match_davraz(norm(full_txt), norm(cells[0]))
+                  if pid:
+                      result[pid] = st
+
+              if not result:
+                  body = page.inner_text("body")
+                  for line in body.splitlines():
+                      st = parse_status_text(line)
+                      if not st:
+                          continue
+                      pid = match_davraz(norm(line))
+                      if pid:
+                          result[pid] = st
+              return result
+
+          # ---- MEVCUT VERİYİ YEDEK OLARAK OKU ----
+          existing = {}
+          if os.path.exists(OUTPUT_PATH):
+              try:
+                  with open(OUTPUT_PATH, "r", encoding="utf-8") as f:
+                      existing = json.load(f).get("statuses", {})
+              except Exception:
+                  existing = {}
+
+          statuses = {
+              "erciyes": existing.get("erciyes", {}),
+              "palandoken": existing.get("palandoken", {}),
+              "davraz": existing.get("davraz", {}),
+          }
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              context = browser.new_context(
+                  locale="tr-TR",
+                  user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+              )
+              page = context.new_page()
+
+              for key, fn in [
+                  ("erciyes", fetch_erciyes),
+                  ("palandoken", fetch_palandoken),
+                  ("davraz", fetch_davraz),
+              ]:
+                  try:
+                      scraped = fn(page)
+                      print(f"[{key}] scraped {len(scraped)} pistes")
+                      if scraped:
+                          statuses[key] = scraped
+                  except Exception as e:
+                      print(f"[{key}] error (keeping previous): {e}")
+
+              browser.close()
+
+          payload = {
+              "updatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "sources": {
+                  "erciyes": "https://www.kayserierciyes.com.tr/pist-ve-teleferik-bilgisi",
+                  "palandoken": "https://www.ejder3200.com/merkez/lok-01/canli-bilgi?tab=pistes",
+                  "davraz": "https://davrazkayakmerkezi.org/pistler",
+              },
+              "statuses": statuses,
+          }
+
+          os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
+          with open(OUTPUT_PATH, "w", encoding="utf-8") as f:
+              json.dump(payload, f, ensure_ascii=False, indent=2)
+
+          print("Saved", OUTPUT_PATH)
+          PYEOF
+
+      - name: Commit and push if changed
         run: |
-          git config user.name "snowtrack-bot"
-          git config user.email "bot@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/piste-status.json
-          git diff --cached --quiet || git commit -m "chore: pist durumlarini guncelle [skip ci]"
-          git push
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "chore: update live piste statuses (Erciyes, Palandoken, Davraz)"
+            git push
+          fi
