@@ -39,7 +39,7 @@ jobs:
           def norm(text: str) -> str:
               if not text:
                   return ""
-              tr_map = str.maketrans("çğıöşüÇĞİÖŞÜİ", "cgiosucgiosui")
+              tr_map = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosucgiosu")
               s = text.translate(tr_map).lower()
               s = re.sub(r"\s+", " ", s).strip()
               return s
@@ -48,15 +48,11 @@ jobs:
               t = norm(text)
               if not t:
                   return None
-              has_open = bool(re.search(r"\b(acik|open|aktif|calisiyor)\b", t))
-              has_closed = bool(re.search(r"\b(kapali|closed|pasif|bakimda)\b", t))
-              if has_open and not has_closed:
-                  return "open"
-              if has_closed and not has_open:
-                  return "closed"
-              if has_open and has_closed:
-                  return "open" if t.rfind("acik") > t.rfind("kapali") else "closed"
-              return None
+              matches = list(re.finditer(r"\b(acik|open|aktif|calisiyor|kapali|closed|pasif|bakimda)\b", t))
+              if not matches:
+                  return None
+              last = matches[-1].group(1)
+              return "open" if last in ("acik", "open", "aktif", "calisiyor") else "closed"
 
           # ---- 1. ERCIYES ----
           ERCIYES_IDS = [
@@ -99,37 +95,37 @@ jobs:
 
           # ---- 2. PALANDOKEN ----
           PALANDOKEN_RULES = [
-              ("p-1a", ["1a", "ejder"]),
-              ("p-4a", ["4a", "kizilgecit"]),
-              ("p-4d", ["4d", "geyik kaya", "geyikkaya"]),
-              ("p-1b", ["1b", "kuzey"]),
-              ("p-4b", ["4b", "egerli"]),
-              ("p-2", ["kapikaya", "2 -", "2."]),
-              ("p-5b", ["5b", "cifte sivri", "ciftesivri"]),
-              ("p-14", ["yusufun dere", "yusufundere"]),
-              ("p-4e", ["4e", "sanli asker", "sanliasker"]),
-              ("p-4c", ["4c", "dadas"]),
+              ("p-1a", ["[1a]", "1a", "ejder"]),
+              ("p-4a", ["[4a]", "4a", "kizilgecit"]),
+              ("p-4d", ["[4d]", "4d", "geyik kaya", "geyikkaya"]),
+              ("p-1b", ["[1b]", "1b", "kuzey"]),
+              ("p-4b", ["[4b]", "4b", "egerli"]),
+              ("p-2", ["[2]", "kapikaya"]),
+              ("p-5b", ["[5b]", "5b", "cifte sivri", "ciftesivri"]),
+              ("p-14", ["[14]", "yusufun dere", "yusufundere"]),
+              ("p-4e", ["[4e]", "4e", "sanli asker", "sanliasker"]),
+              ("p-4c", ["[4c]", "4c", "dadas"]),
               ("p-kirkg", ["kirkgoze"]),
-              ("p-3", ["viransehir"]),
-              ("p-7a", ["7a", "kardelen"]),
-              ("p-7b", ["7b", "boz yokus", "bozyokus"]),
-              ("p-9", ["vadi"]),
-              ("p-13a", ["13a", "derebogazi"]),
-              ("p-6a", ["6a", "murat dedeman"]),
-              ("p-8", ["boran"]),
-              ("p-13d", ["13d"]),
-              ("p-13b", ["13b"]),
-              ("p-13c", ["13c"]),
-              ("p-6b", ["6b", "gelincik"]),
-              ("p-12b", ["12b", "kirkdegirmen"]),
+              ("p-3", ["[3]", "viransehir"]),
+              ("p-7a", ["[7a]", "7a", "kardelen"]),
+              ("p-7b", ["[7b]", "7b", "boz yokus", "bozyokus"]),
+              ("p-9", ["[9]", "vadi"]),
+              ("p-13a", ["[13a]", "13a", "derebogazi"]),
+              ("p-6a", ["[6a]", "6a", "murat dedeman"]),
+              ("p-8", ["[8]", "boran"]),
+              ("p-13d", ["[13d]", "13d"]),
+              ("p-13b", ["[13b]", "13b"]),
+              ("p-13c", ["[13c]", "13c"]),
+              ("p-6b", ["[6b]", "6b", "gelincik"]),
+              ("p-12b", ["[12b]", "12b", "kirkdegirmen"]),
               ("p-carik", ["carik yirtan", "carikyirtan"]),
-              ("p-11", ["firtina"]),
-              ("p-3a", ["3a"]),
-              ("p-3b", ["3b"]),
-              ("p-5a", ["5a"]),
-              ("p-5c", ["5c"]),
-              ("p-15a", ["15a"]),
-              ("p-15b", ["15b"]),
+              ("p-11", ["[11]", "firtina"]),
+              ("p-3a", ["[3a]", "3a"]),
+              ("p-3b", ["[3b]", "3b"]),
+              ("p-5a", ["[5a]", "5a"]),
+              ("p-5c", ["[5c]", "5c"]),
+              ("p-15a", ["[15a]", "15a"]),
+              ("p-15b", ["[15b]", "15b"]),
               ("p-baglanti", ["baglanti"]),
               ("p-snowpark", ["snowpark", "slopestyle"]),
               ("p-halfpipe", ["halfpipe"]),
@@ -151,44 +147,69 @@ jobs:
               ("p-s48", ["s-48", "tavsanli"]),
           ]
 
-          def match_palandoken(line_norm: str):
+          def match_palandoken(chunk_norm: str):
+              clean = re.sub(r"\bpl-\d+\b", " ", chunk_norm)
               for pid, keys in PALANDOKEN_RULES:
                   for k in keys:
-                      if re.search(rf"(?:^|\W){re.escape(k)}(?:$|\W)", line_norm):
+                      if k.startswith("["):
+                          if k in clean:
+                              return pid
+                      elif re.search(rf"(?:^|\W){re.escape(k)}(?:$|\W)", clean):
                           return pid
               return None
 
           def fetch_palandoken(page):
-              url = "https://www.ejder3200.com/merkez/lok-01/canli-bilgi?tab=pistes"
+              url = "https://www.ejder3200.com/merkez/palandoken/canli-bilgi?tab=pistes"
               page.goto(url, wait_until="networkidle", timeout=60000)
               page.wait_for_timeout(4000)
-              result = {}
 
-              blocks = page.locator("tr, [class*='row'], [class*='item'], [class*='card'], li").all()
-              for b in blocks:
+              # Pistler sekmesi acik degilse tikla
+              body_text = page.inner_text("body")
+              if not re.search(r"\bPL-\d+\b", body_text):
                   try:
-                      txt = b.inner_text(timeout=500)
+                      page.get_by_text("PİSTLER", exact=False).first.click(timeout=5000)
+                      page.wait_for_timeout(3000)
                   except Exception:
+                      pass
+
+              # Tumu filtresinin aktif oldugundan emin ol
+              try:
+                  tumu_btn = page.locator("button, a, [role='tab']").filter(has_text=re.compile(r"^Tümü", re.I)).first
+                  if tumu_btn.count() > 0:
+                      tumu_btn.click(timeout=3000)
+                      page.wait_for_timeout(1500)
+              except Exception:
+                  pass
+
+              body_text = page.inner_text("body")
+              result = {}
+              unmatched = []
+
+              # Her pist karti PL-XX koduyla baslar (ornek: PL-13 KARDELEN [7A] ... Acik)
+              chunks = re.split(r"(?=\bPL-\d+\b)", body_text)
+              for ch in chunks:
+                  ch_strip = ch.strip()
+                  if not re.match(r"^PL-\d+\b", ch_strip):
                       continue
-                  if len(txt) > 250:
-                      continue
-                  st = parse_status_text(txt)
+                  ch_short = ch_strip[:220]
+                  m_end = re.search(r"(?:a[çc][ıi]k|kapal[ıi]|bak[ıi]mda|open|closed)", ch_short, re.I)
+                  if m_end:
+                      ch_short = ch_short[:m_end.end()]
+                  st = parse_status_text(ch_short)
                   if not st:
                       continue
-                  pid = match_palandoken(norm(txt))
+                  pid = match_palandoken(norm(ch_short))
                   if pid:
                       result[pid] = st
+                  else:
+                      unmatched.append(ch_short.replace("\n", " "))
 
-              if not result:
-                  lines = [l.strip() for l in page.inner_text("body").splitlines() if l.strip()]
-                  for i, line in enumerate(lines):
-                      chunk = " ".join(lines[i:i+3])
-                      st = parse_status_text(chunk)
-                      if not st:
-                          continue
-                      pid = match_palandoken(norm(line))
-                      if pid and pid not in result:
-                          result[pid] = st
+              if unmatched:
+                  print(f"[palandoken] unmatched PL blocks ({len(unmatched)}): {unmatched[:8]}")
+
+              open_cnt = sum(1 for v in result.values() if v == "open")
+              closed_cnt = sum(1 for v in result.values() if v == "closed")
+              print(f"[palandoken] parsed -> open={open_cnt}, closed={closed_cnt}, total={len(result)}")
               return result
 
           # ---- 3. DAVRAZ ----
@@ -277,7 +298,7 @@ jobs:
               "updatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "sources": {
                   "erciyes": "https://www.kayserierciyes.com.tr/pist-ve-teleferik-bilgisi",
-                  "palandoken": "https://www.ejder3200.com/merkez/lok-01/canli-bilgi?tab=pistes",
+                  "palandoken": "https://www.ejder3200.com/merkez/palandoken/canli-bilgi?tab=pistes",
                   "davraz": "https://davrazkayakmerkezi.org/pistler",
               },
               "statuses": statuses,
