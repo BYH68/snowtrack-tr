@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-29T05:44:24Z",
+  "updatedAt": "2026-12-29T07:02:56Z",
   "sources": {
     "erciyes": "https://www.kayserierciyes.com.tr/pist-ve-teleferik-bilgisi",
     "palandoken": "https://www.ejder3200.com/merkez/palandoken/canli-bilgi?tab=pistes",
@@ -51,7 +51,7 @@
     },
     "palandoken": {},
     "davraz": {
-      "d-13": "closed",
+      "d-13": "open",
       "d-14": "closed",
       "d-egitim": "open",
       "d-1": "closed",
