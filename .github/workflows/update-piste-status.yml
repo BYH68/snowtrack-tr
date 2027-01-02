@@ -2,7 +2,7 @@ name: Update Piste Status
 
 on:
   schedule:
-    - cron: '0 */2 * * *'
+    - cron: '*/30 5-14 * * *'
   workflow_dispatch:
 
 permissions:
